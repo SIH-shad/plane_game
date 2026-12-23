@@ -1,15 +1,35 @@
 # Plane Game
 
-A pixel-art open world that runs in the browser. Walk, swim, drive, sail and fly around autumn islands at sunset. Online multiplayer is the end goal.
+A pixel-art open world that runs in the browser. Walk, swim, drive, sail and fly around autumn islands at sunset, alone or with up to 20 friends in one shared world.
 
-**Version 0.2**: open world, single player.
+**Version 0.3**: online multiplayer.
+
+**Play:** <https://sih-shad.github.io/plane_game/>
 
 ## Play
 
-- **Quickest:** double-click `play.html`.
-- **While developing:** install [Node.js](https://nodejs.org), then run `npm install` once and `npm start`. Open <http://localhost:8080>. Refresh the page after you change a file.
+- **Online:** open the link above, press **Play online**, and send the same link to your friends.
+- **Alone, offline:** double-click `play.html`.
+- **On your own Wi-Fi, no hosting needed:** install [Node.js](https://nodejs.org), run `npm install` once, then `npm start`. It prints an address that friends on the same Wi-Fi can open.
 
-Choose **Explore the world** to start on foot at an airport, or **Dogfight** to start in the air with enemies.
+## Playing together
+
+- Everyone shares the same 84 vehicles. If a friend takes the ship, it is gone from the port for everyone.
+- Get in next to a friend: cars, jeeps and speedboats have 4 seats, mini planes have 2. On the ship, walk around on deck while someone sails it.
+- **Dogfights:** two friends in jets in the air can shoot each other down. People on foot, in cars, boats or mini planes cannot be shot.
+- **Races:** sit in any vehicle, open the menu (P) and choose **Start a race**. Set a marker on the map first to choose the finish. Friends in the same kind of vehicle press J to join.
+- Wrecks return to their airport or town after two and a half minutes. Vehicles left alone for eight minutes go home too.
+- **Private world:** add a name to the link, such as `https://sih-shad.github.io/plane_game/#our-gang`. Only people with that link meet there.
+
+## Hosting the shared world (free, once)
+
+GitHub Pages serves the game. A small server on [Render](https://render.com) keeps everyone in the same world.
+
+1. Sign in at <https://dashboard.render.com> with your GitHub account.
+2. Choose **New**, then **Blueprint**, connect this repo, and deploy. Render reads `render.yaml`, so there is nothing to fill in.
+3. When it says **Live**, check the address it shows. If it is not `https://plane-game-sih-shad.onrender.com`, put the right one in `src/config.js` and push.
+
+On the free plan the server sleeps after 15 quiet minutes, and the first visitor waits about a minute. It includes 5 GB of outgoing data a month. In our tests, 20 people standing together used about 0.4 GB an hour, and small groups use far less.
 
 ## What is in the world
 
@@ -31,6 +51,9 @@ The world is 16 km across and wraps round, so you never reach an edge.
 | Jump, climb out of water | Space | A | JUMP |
 | Handbrake | Space or X | LT | BRAKE |
 | Map (click to set a marker) | M | Back | MAP |
+| Chat | Enter | | CHAT |
+| Players, go to a friend | Tab | | Menu, Players |
+| Join a race | J | | RACE! |
 | Change camera | C | Y | CAM |
 | Pause and settings | P or Esc | Start | II |
 | Sound | N | | |
@@ -64,6 +87,10 @@ play.html               whole game in one file (made by "npm run build")
 src/main.js             start-up, screens and frame loop
 src/input.js            mouse, keyboard, gamepad, touch
 src/audio.js            sound, generated in code
+src/config.js           address of the shared world, jacket colours
+src/net/                talking to the server, and the 29-byte update format
+server/                 the shared world: seats, wrecks, races, chat
+render.yaml             tells Render how to run the server
 src/sim/world.js        islands, rivers, mountains, forests (same seed = same world)
 src/sim/places.js       airports, towns, ports, roads, bridges, petrol stations
 src/sim/person.js       walking, swimming, parachute: tune the numbers in FOOT
@@ -76,16 +103,18 @@ src/ui/                 HUD, map, cockpit, pixel font
 tests/                  "npm test" flies, drives, sails and swims by itself
 ```
 
-`src/sim` has no graphics code. A multiplayer server can run those same files, so every player sees the same world and the same physics.
+**How online play works:** each player's own computer moves their own body and whatever they are driving, so the controls never lag. It tells the server ten times a second, and the server passes that on to everyone nearby. The server decides who gets which seat, what is wrecked, and who won a race.
+
+After changing anything in the world, run `npm run build`. It also refreshes the list of vehicles the server uses.
 
 ## Roadmap
 
 - [x] 0.1 Flight, three cameras, guns, missiles, enemy pilots
 - [x] 0.2 Open world: on foot, cars, boats, ship, mini plane, airports, towns, roads, fuel, map
-- [ ] 0.3 Multiplayer in one room: a WebSocket server runs `src/sim`, browsers send only their input
-- [ ] 0.4 Player names, room links to share, passengers in cars and ships
-- [ ] 0.5 People and traffic in the towns, missions and deliveries
-- [ ] 0.6 Hosted online
+- [x] 0.3 Online: one shared world for 20, passengers, chat, dogfights, races
+- [ ] 0.4 Real day and night, a home for everyone, invites, and a database that remembers
+- [ ] 0.5 The big ship: pool, kitchen, fishing, cabins, table tennis
+- [ ] 0.6 People and traffic in the towns
 
 ## Credits
 

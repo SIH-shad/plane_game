@@ -24,6 +24,7 @@ export class Sound {
   hush() { if (this.ctx) { const t = this.ctx.currentTime; this.roar.gain.setTargetAtTime(0, t, 0.08); this.whineG.gain.setTargetAtTime(0, t, 0.08); } }
   #burst(vol, len, f0, f1) { const a = this.ctx; if (!a || vol < 0.005) return; const t = a.currentTime, s = a.createBufferSource(), g = a.createGain(), l = a.createBiquadFilter(); s.buffer = this.noise; l.type = 'lowpass'; l.frequency.setValueAtTime(f0, t); l.frequency.exponentialRampToValueAtTime(f1, t + len); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); s.connect(l).connect(g).connect(this.out); s.start(t, Math.random()); s.stop(t + len); }
   #beep(f, len, vol = 0.07, at = 0) { const a = this.ctx; if (!a) return; const t = a.currentTime + at, o = a.createOscillator(), g = a.createGain(); o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(vol, t); g.gain.setTargetAtTime(0, t + len * 0.7, 0.02); o.connect(g).connect(this.out); o.start(t); o.stop(t + len + 0.1); }
+  tick(go) { this.#beep(go ? 988 : 494, go ? 0.35 : 0.14, 0.08); }
   events(list, me) {
     if (!this.ctx) return;
     for (const e of list) { const at = e.pos || e.pilot?.flight.pos, near = at ? Math.max(0, 1 - at.distanceTo(me.flight.pos) / 2200) : 1;

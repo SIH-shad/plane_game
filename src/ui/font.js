@@ -6,8 +6,11 @@ const F = {
 };
 const G = {}; for (const k in F) G[k] = [0, 2, 4, 6, 8].map((i) => parseInt(F[k].substr(i, 2), 16));
 
-export const textWidth = (s, k = 1) => String(s).length * 6 * k - k;
+// Letters this font does not have, such as Bangla, are drawn with the computer's own font.
+const other = /[^\x20-\x7e]/, face = (k) => `${8 * k + 2}px sans-serif`; let ruler;
+export const textWidth = (s, k = 1) => { s = String(s); if (!other.test(s)) return s.length * 6 * k - k; ruler ||= document.createElement('canvas').getContext('2d'); ruler.font = face(k); return Math.ceil(ruler.measureText(s).width); };
 export function text(c, s, x, y, colour, k = 1, align = 0, shadow = null) {
+  if (other.test(s)) { c.font = face(k); c.textBaseline = 'alphabetic'; const w = textWidth(s, k); if (shadow) { c.fillStyle = shadow; c.fillText(s, x - w * align + 1, y + 7 * k + 1); } c.fillStyle = colour; c.fillText(s, x - w * align, y + 7 * k); return; }
   s = String(s).toUpperCase(); x = Math.round(x - textWidth(s, k) * align); y = Math.round(y);
   for (const [dx, col] of shadow ? [[k, shadow], [0, colour]] : [[0, colour]]) {
     c.fillStyle = col;

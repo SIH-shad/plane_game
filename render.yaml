@@ -1,0 +1,11 @@
+# Tells Render how to run the shared world. Nothing to change here.
+services:
+  - type: web
+    name: plane-game-sih-shad
+    runtime: node
+    plan: free
+    region: singapore
+    branch: master
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /status

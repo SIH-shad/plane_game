@@ -49,6 +49,9 @@ export class Flight {
     this.bank = Math.atan2(-_r.y, _u.y);
   }
 
+  // Call after setting the rotation by hand, for planes flown on someone else's computer.
+  sync() { this.#readAngles(); }
+
   forward(out) { return out.set(0, 0, -1).applyQuaternion(this.quat); }
 
   // world is optional. With it, easy mode gently pulls you up before you hit the ground.

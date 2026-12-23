@@ -93,7 +93,7 @@ export class Cockpit {
     c.fillStyle = '#0b0708'; c.fillRect(S.x - 2, S.y - 2, S.w + 4, S.h + 4); c.drawImage(R, S.x, S.y);
     const X = S.x + ax, Y = S.y + ay; line(c, X, Y, X + Math.sin(this.sweep) * len, Y - Math.cos(this.sweep) * len, '#ffe9ad');
     for (const e of [-open, open]) line(c, X, Y, X + Math.sin(e) * len, Y - Math.cos(e) * len, '#c9772a');
-    for (const p of game.pilots) { if (!p.bot || !p.alive) continue; const dx = p.flight.pos.x - f.pos.x, dz = p.flight.pos.z - f.pos.z, dd = Math.hypot(dx, dz) / reach, a = Math.atan2(dx, -dz) - f.heading, b = Math.atan2(Math.sin(a), Math.cos(a)); if (dd > 1 || Math.abs(b) > open) continue; const x = Math.round(X + Math.sin(b) * dd * len), y = Math.round(Y - Math.cos(b) * dd * len); c.fillStyle = '#ff5145'; c.fillRect(x - 1, y - 1, 3, 3); }
+    for (const p of game.pilots) { if (!(p.bot || p.remote) || !p.alive) continue; const dx = p.flight.pos.x - f.pos.x, dz = p.flight.pos.z - f.pos.z, dd = Math.hypot(dx, dz) / reach, a = Math.atan2(dx, -dz) - f.heading, b = Math.atan2(Math.sin(a), Math.cos(a)); if (dd > 1 || Math.abs(b) > open) continue; const x = Math.round(X + Math.sin(b) * dd * len), y = Math.round(Y - Math.cos(b) * dd * len); c.fillStyle = '#ff5145'; c.fillRect(x - 1, y - 1, 3, 3); }
     const T = '#e08a2c'; text(c, 'TER', S.x + 1, S.y + 1, T); text(c, '3.6', S.x + S.w - 1, S.y + 1, T, 1, 1);
   }
 }

@@ -5,8 +5,10 @@ export class Input {
     this.keys = new Set(); this.aim = { x: 0, y: 0 }; this.mode = 'keys'; this.btn = {}; this.held = {}; this.thumb = null; this.eye = { yaw: 0, pitch: -0.14, idle: 9 };
     this.touch = matchMedia('(pointer: coarse)').matches; this.look = null; this.throttle = 0.6; this.on = {}; this.moved = 0; this.edge = { x: 0, y: 0 }; this.menu = false; this.map = false; this.locked = false;
     this.zones = () => []; const tap = (x, y) => this.zones().find((z) => x >= z.x && y >= z.y && x < z.x + z.w && y < z.y + z.h);
-    const game = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab']);
+    const game = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'Enter']);
+    const typing = (e) => /^(INPUT|TEXTAREA|BUTTON)$/.test(e.target?.tagName);
     addEventListener('keydown', (e) => {
+      if (typing(e)) return;
       if (game.has(e.code)) e.preventDefault(); if (e.repeat || e.ctrlKey || e.metaKey) return; this.keys.add(e.code); this.on.key?.(e.code);
       if (/^(Key[WASD]|Arrow)/.test(e.code)) this.mode = 'keys';
     });
@@ -53,7 +55,7 @@ export class Input {
     const o = this.#common(dt), h = this.held, curve = (v) => { const a = Math.abs(v); return a < 0.05 ? 0 : Math.sign(v) * Math.pow((Math.min(1, a) - 0.05) / 0.95, 1.5); }; // gentle near the middle, strong at the edge
     let { x, y } = o; if (o.stick) { x = curve(x); y = curve(y); } if (o.typed) this.moved = 0; else if (this.mode === 'mouse' && !this.touch && !o.stick) { x = curve(this.aim.x); y = curve(this.aim.y); if (flight.landed && flight.speed < flight.spec.lift) y = 0; }
     this.look = o.lx || o.ly ? { x: o.lx * 2, y: -o.ly } : o.has('KeyV') ? { x: Math.PI, y: 0 } : null;
-    Object.assign(out, { x, y: invert && !flight.landed ? -y : y, yaw: (o.has('KeyE') ? 1 : 0) - (o.has('KeyQ') ? 1 : 0), boost: o.has('ShiftLeft', 'ShiftRight') || !!h.boost || o.b(7), brake: o.has('KeyX', 'KeyZ') || !!h.brake || o.b(6), gun: o.has('Space') || !!this.btn[0] || !!h.gun || o.b(0) || o.b(5), missile: o.has('KeyF', 'Enter') || !!this.btn[2] || !!h.missile || o.b(1) || o.b(4), throttle: this.throttle });
+    Object.assign(out, { x, y: invert && !flight.landed ? -y : y, yaw: (o.has('KeyE') ? 1 : 0) - (o.has('KeyQ') ? 1 : 0), boost: o.has('ShiftLeft', 'ShiftRight') || !!h.boost || o.b(7), brake: o.has('KeyX', 'KeyZ') || !!h.brake || o.b(6), gun: o.has('Space') || !!this.btn[0] || !!h.gun || o.b(0) || o.b(5), missile: o.has('KeyF') || !!this.btn[2] || !!h.missile || o.b(1) || o.b(4), throttle: this.throttle });
   }
 
   // On foot and in anything with wheels or a hull

@@ -3,10 +3,10 @@ import { Vector3, Quaternion, Matrix4 } from 'three';
 import { clamp, ease } from './noise.js';
 
 export const KINDS = {
-  car:  { label: 'CAR', land: true, road: 52, dirt: 21, power: 15, turn: 1.9, radius: 1.5, tank: 420, fuel: 'car', reach: 4.2, seat: [-0.42, 0.42, 0.1] },
-  jeep: { label: 'JEEP', land: true, road: 38, dirt: 31, power: 17, turn: 2.0, radius: 1.5, tank: 520, fuel: 'car', reach: 4.2, seat: [-0.45, 0.62, 0.2] },
-  boat: { label: 'SPEEDBOAT', sea: true, top: 32, power: 11, turn: 1.25, radius: 2, draft: 0.9, nose: 3.4, tank: 520, fuel: 'boat', reach: 7, seat: [0, 0.5, 0.4] },
-  ship: { label: 'SHIP', sea: true, top: 15, power: 1.7, turn: 0.2, radius: 5.5, draft: 3.6, nose: 34, tank: 1800, fuel: 'boat', reach: 16, seat: [0, 11, 9] },
+  car:  { label: 'CAR', land: true, road: 52, dirt: 21, power: 15, turn: 1.9, radius: 1.5, tank: 420, fuel: 'car', reach: 4.2, seats: [[-0.42, 0.42, 0.1], [0.42, 0.42, 0.1], [-0.42, 0.42, 0.95], [0.42, 0.42, 0.95]] },
+  jeep: { label: 'JEEP', land: true, road: 38, dirt: 31, power: 17, turn: 2.0, radius: 1.5, tank: 520, fuel: 'car', reach: 4.2, seats: [[-0.4, 0.95, 0.35], [0.4, 0.95, 0.35], [-0.4, 0.95, 1.35], [0.4, 0.95, 1.35]] },
+  boat: { label: 'SPEEDBOAT', sea: true, top: 32, power: 11, turn: 1.25, radius: 2, draft: 0.9, nose: 3.4, tank: 520, fuel: 'boat', reach: 7, seats: [[0, 0.75, 0.35], [-0.45, 0.95, 1.0], [0.45, 0.95, 1.0], [0, 0.72, 2.0]] },
+  ship: { label: 'SHIP', sea: true, top: 15, power: 1.7, turn: 0.2, radius: 5.5, draft: 3.6, nose: 34, tank: 1800, fuel: 'boat', reach: 16, seats: [] },
 };
 const _x = new Vector3(), _y = new Vector3(), _z = new Vector3(), _m = new Matrix4(), _q = new Quaternion();
 
@@ -18,6 +18,12 @@ export class Craft {
   reset() { const h = this.home; this.pos.set(h.x, h.y, h.z); this.heading = h.heading; this.speed = 0; this.vel.set(0, 0, 0); this.steer = 0; this.gas = 0; this.air = false; this.flooded = false; this.idle = 0; this.fuel = 1; this.hp = 100; this.alive = true; this.quat.setFromAxisAngle(_y.set(0, 1, 0), -h.heading); this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat); this.bump = 0; this.lean = 0; this.time = Math.random() * 9;
     if (this.kind === 'ship') { this.hull = this.hull || [{ hx: 6, hz: 33, y0: -4, y1: 4.6, type: 'ship' }, { hx: 4.4, hz: 6.5, y0: 3, y1: 13.5, type: 'ship', back: 13 }, ...[[-2.4, -13], [2.4, -13], [-2.4, -6.5], [2.4, -6.5]].map(([side, back]) => ({ hx: 1.8, hz: 2.9, y0: 4, y1: 7.1, type: 'ship', side, back }))]; this.#hull(); } }
   #hull() { const s = Math.sin(this.heading), c = Math.cos(this.heading); for (const b of this.hull || []) { const k = b.back || 0, q = b.side || 0; b.x = this.pos.x - s * k + c * q; b.z = this.pos.z + c * k + s * q; b.c = c; b.s = s; } }
+
+  // Set by hand, for things driven on someone else's computer
+  sync(dt) {
+    const x = 2 * (this.quat.x * this.quat.z + this.quat.w * this.quat.y), z = 1 - 2 * (this.quat.x ** 2 + this.quat.y ** 2); this.heading = Math.atan2(-x, z); const s = Math.sin(this.heading), c = Math.cos(this.heading);
+    this.speed = this.vel.x * s - this.vel.z * c; this.slide = Math.abs(this.vel.x * c + this.vel.z * s); this.time += dt; if (this.hull) this.#hull();
+  }
 
   // inp: x steer, y gas or brake, brake = handbrake, boost
   step(dt, inp, solids) {

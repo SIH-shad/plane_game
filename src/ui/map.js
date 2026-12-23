@@ -1,5 +1,6 @@
 // The painted map: small round one in the corner, and the full-screen one on M.
 import { text, textWidth, line, ring, disc } from './font.js';
+import { COLORS, BRIGHT } from '../config.js';
 import { SIZE, N } from '../sim/grid.js';
 import { gap, spot, RUNWAY } from '../sim/places.js';
 const W = '#fff7ea', INK = '#1b1530', RED = '#ff5a4d', GOLD = '#ffcb52', DIM = '#cdbfe0', TEAL = '#7fe0e6', GREEN = '#8df0a4';
@@ -29,6 +30,7 @@ export class Chart {
     const put = (x, z2, fn, stick) => { const dx = gap(x - f.x), dz = gap(z2 - f.z), a = Math.atan2(dx, -dz) - turn; let d = Math.hypot(dx, dz) / reach; if (d > 1 && !stick) return; d = Math.min(1, d) * (R - 3); fn(Math.round(mx + Math.sin(a) * d), Math.round(my - Math.cos(a) * d)); }, dot = (col) => (x, y) => { c.fillStyle = INK; c.fillRect(x - 2, y - 2, 5, 5); c.fillStyle = col; c.fillRect(x - 1, y - 1, 3, 3); };
     if (near) for (const v of game.vehicles) if (v !== game.ride && v.alive) put(v.pos.x, v.pos.z, (x, y) => { c.fillStyle = INK; c.fillRect(x - 1, y - 1, 3, 3); c.fillStyle = v.spec.sea ? TEAL : v.spec.plane ? GOLD : W; c.fillRect(x, y, 2, 2); });
     const fuel = game.ride && game.ride.fuel < 0.35 ? game.nearestFuel().at : null; for (const s of P.stations) if (near) put(s.x, s.z, dot(GREEN)); if (fuel) put(fuel.x, fuel.z, dot(GREEN), true);
+    for (const o of game.others.values()) if (o.seen) put(o.at.x, o.at.z, dot(COLORS[o.color]), true);
     for (const p of game.pilots) if (p.bot && p.alive) put(p.flight.pos.x, p.flight.pos.z, dot(p === game.player.target ? GOLD : RED), true);
     if (way) put(way.x, way.z, (x, y) => { ring(c, x, y, 3, INK); ring(c, x, y, 2, '#ff7ad0'); c.fillStyle = '#ff7ad0'; c.fillRect(x, y, 1, 1); }, true);
     c.fillStyle = INK; c.fillRect(mx - 2, my - 3, 5, 7); c.fillStyle = W; c.fillRect(mx, my - 2, 1, 5); c.fillRect(mx - 1, my, 3, 1);
@@ -47,6 +49,7 @@ export class Chart {
     for (const p of P.ports) icon(c, 'port', X(p.x), Y(p.z)); for (const t of P.towns) { icon(c, 'town', X(t.x), Y(t.z)); } for (const b of P.bases) icon(c, 'base', X(b.x), Y(b.z));
     for (const b of P.bases) label(b.name, X(b.x), Y(b.z), GOLD); for (const t of P.towns) label(t.name, X(t.x), Y(t.z), W); if (k > 0.05) for (const p of P.ports) label(p.name, X(p.x), Y(p.z), TEAL);
     for (const p of game.pilots) if (p.bot && p.alive) { c.fillStyle = RED; c.fillRect(Math.round(X(p.flight.pos.x)) - 1, Math.round(Y(p.flight.pos.z)) - 1, 3, 3); }
+    for (const o of game.others.values()) if (o.seen) { const x = Math.round(X(o.at.x)), y = Math.round(Y(o.at.z)); c.fillStyle = INK; c.fillRect(x - 3, y - 3, 7, 7); c.fillStyle = COLORS[o.color]; c.fillRect(x - 2, y - 2, 5, 5); label(o.name, x, y, BRIGHT(o.color)); }
     const me = game.body, mx = X(me.pos.x), my = Y(me.pos.z), dir = me.heading;
     if (way) { const x = Math.round(X(way.x)), y = Math.round(Y(way.z)); line(c, mx, my, x, y, '#ff7ad0', 3); ring(c, x, y, 5, INK); ring(c, x, y, 4, '#ff7ad0'); c.fillStyle = '#ff7ad0'; c.fillRect(x - 1, y - 1, 3, 3); }
     for (const [r, col] of [[8, INK], [6, RED]]) { c.fillStyle = col; c.beginPath(); for (const [q, m] of [[0, 1], [2.5, 0.9], [Math.PI, 0.3], [-2.5, 0.9]]) c.lineTo(mx + Math.sin(dir + q) * r * m, my - Math.cos(dir + q) * r * m); c.fill(); }

@@ -5,8 +5,9 @@ import { RULES } from '../sim/game.js';
 import { Chart } from './map.js';
 import { gap, spot, RUNWAY } from '../sim/places.js';
 import { Vector3 } from 'three';
+import { COLORS, BRIGHT } from '../config.js';
 const W = '#fff7ea', DIM = '#cdbfe0', INK = '#1b1530', RED = '#ff5a4d', GOLD = '#ffcb52', GREEN = '#8df0a4';
-const _a = new Vector3();
+const _a = new Vector3(), TH = (n) => `${n}${['TH', 'ST', 'ND', 'RD'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'TH'}`, clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${Math.floor(ms / 100) % 10}`;
 
 export class Hud {
   constructor(canvas, world) {
@@ -20,7 +21,7 @@ export class Hud {
       if (e.type === 'hit' && e.by === me) this.hitMark = 0.14;
       if (e.type === 'hit' && e.pilot === me) this.hurt = 0.35;
       if (e.type === 'kill' && e.pilot === me) this.how = e.how;
-      if (e.type === 'kill') this.feed.unshift({ t: 4.5, s: e.pilot === me ? (e.by ? `${e.by.name} got you` : e.how === 'splash' ? 'You hit the water' : e.how === 'wreck' ? 'Your car was wrecked' : 'You hit the ground') : e.by === me ? `You shot down ${e.pilot.name}` : `${e.pilot.name} crashed`, c: e.pilot === me ? RED : e.by === me ? GOLD : DIM });
+      if (e.type === 'kill' && !(e.by === me && e.pilot.remote)) this.feed.unshift({ t: 4.5, s: e.pilot === me ? (e.by ? `${e.by.name} shot you down` : e.how === 'splash' ? 'You hit the water' : e.how === 'wreck' ? 'Your car was wrecked' : 'You hit the ground') : e.by === me ? `You shot down ${e.pilot.name}` : `${e.pilot.name} crashed`, c: e.pilot === me ? RED : e.by === me ? GOLD : DIM });
     }
     this.feed.length = Math.min(this.feed.length, 4);
   }
@@ -35,6 +36,7 @@ export class Hud {
     // low-altitude warning
     let low = false; if (me.alive && air && !f.gearDown) for (const t of [0.8, 1.6, 2.4]) if (f.pos.y + f.vel.y * t < this.world.surface(f.pos.x + f.vel.x * t, f.pos.z + f.vel.z * t) + 6) low = true;
     this.cockpit.low = low;
+    if (game.net) this.#names(game, view);
     if (me.alive && s.way) this.#marker(game, view, s.way);
     if (me.alive && air) { this.#targets(game, view); if (f.gearDown) this.#runway(game, view); }
     if (inside) this.cockpit.draw(c, w, h, game, view, dt);
@@ -43,30 +45,62 @@ export class Hud {
     if (low && view.shared.uTime.value % 0.4 < 0.25) text(c, 'PULL UP', w / 2, h * 0.28, RED, 2, 0.5, INK);
     if (this.hurt > 0) { c.fillStyle = `rgba(226,52,52,${this.hurt * 0.9})`; for (const r of [[0, 0, w, 5], [0, h - 5, w, 5], [0, 0, 5, h], [w - 5, 0, 5, h]]) c.fillRect(...r); }
     // score and messages
-    const rx = w - 8, fight = game.hunted || me.kills > 0; if (fight) { text(c, me.kills, rx, 8, GOLD, 2, 1, INK); text(c, 'KILLS', rx - textWidth(me.kills, 2) - 6, 15, W, 1, 1, INK); }
+    const rx = w - 8, fight = game.hunted || me.kills > 0 || (game.net && game.armed); if (fight) { text(c, me.kills, rx, 8, GOLD, 2, 1, INK); text(c, 'KILLS', rx - textWidth(me.kills, 2) - 6, 15, W, 1, 1, INK); }
     this.feed.forEach((m, i) => { m.t -= dt; if (m.t > 0) text(c, m.s, rx - (input.touch ? 30 : 0), 28 + i * 10, m.c, 1, 1, INK); }); this.feed = this.feed.filter((m) => m.t > 0);
-    if (me.shield > 0 && me.alive && game.fighting) this.#plate(`SHIELD ${Math.ceil(me.shield)}`, w / 2, input.touch && w < h ? h * 0.18 : 12, GREEN);
+    if (me.shield > 0 && me.alive && (game.fighting || (game.net && game.armed && air))) this.#plate(`SHIELD ${Math.ceil(me.shield)}`, w / 2, input.touch && w < h ? h * 0.18 : 12, GREEN);
     if (!me.alive) { const g = Math.max(1, Math.ceil(RULES.respawn - me.deadFor)); text(c, this.how === 'shot' ? 'SHOT DOWN' : 'CRASHED', w / 2, h * 0.36, RED, 3, 0.5, INK); this.#plate(game.mode === 'dogfight' ? `Back in the air in ${g}` : `Waking up at the airport in ${g}`, w / 2, h * 0.36 + 32); }
     // Name of the place you have just reached
     const here = me.alive && !(air && f.pos.y > 500) ? game.placeAt(game.body.pos) : null; if (here !== this.here) { this.here = here; if (here) this.banner = { t: 3.2, s: here.name }; } if (this.banner.t > 0) { this.banner.t -= dt; const y = h * 0.16, n = textWidth(this.banner.s, 2) + 20; c.globalAlpha = Math.min(1, this.banner.t * 2); c.fillStyle = 'rgba(27,21,48,.7)'; c.fillRect(Math.round(w / 2 - n / 2), Math.round(y) - 6, n, 26); c.fillStyle = GOLD; c.fillRect(Math.round(w / 2 - n / 2), Math.round(y) + 20, n, 1); text(c, this.banner.s, w / 2, y, W, 2, 0.5); c.globalAlpha = 1; }
-    if (me.alive && s.screen === 'play') { const p = this.#prompt(s); if (p) this.#plate(p[0], w / 2, h - base, p[1] || W); }
+    if (game.net) this.#online(s, dt);
+    if (me.alive && s.screen === 'play') { const p = this.#prompt(s); if (p) { const n = textWidth(p[0]) + 12, room = w / 2 - n / 2 < 150 && !input.touch && !inside ? w - n / 2 - 5 : w / 2; this.#plate(p[0], room, h - base, p[1] || W); } }
     if (s.note && s.note.t > 0) { s.note.t -= dt; this.#plate(s.note.s, w / 2, h - base - 19, DIM); }
     if (input.touch) this.#touch(s);
-    if (s.screen === 'pause') this.#menu(s);
+    if (s.screen === 'pause') this.#menu(s); if (s.screen === 'players') this.#players(s);
+  }
+
+  // Friends' names float over them, with what they just said
+  #names(game, view) {
+    const { c, w } = this, me = game.body.pos; for (const o of game.others.values()) {
+      if (!o.seen || (o.ride && o.ride === game.ride)) continue; if (o.pilot === game.player.target && game.armed) continue; const d = o.at.distanceTo(me), sky = o.ride?.spec.plane && !o.ride.flight.landed; if (d > (sky ? 5000 : 700)) continue;
+      const up = o.ride ? (o.ride.kind === 'ship' ? 19 : o.ride.spec.plane ? 4.5 : 2.5) + o.seat * 0.55 : o.state === 'swim' ? 0.9 : 2.15, q = view.project(_a.copy(o.at).setY(o.at.y + up)); if (!q.on) continue; const away = o.flags & 1024 ? ' (AWAY)' : ''; this.#plate(o.name + away + (d > 90 ? ` ${d < 1000 ? `${Math.round(d)} M` : `${(d / 1000).toFixed(1)} KM`}` : ''), q.x, q.y - 12, BRIGHT(o.color));
+      if (o.saidAt && game.net.now() - o.saidAt < 6500) { const t = o.said.length > 44 ? `${o.said.slice(0, 43)}...` : o.said, n = textWidth(t) + 10, x = Math.max(n / 2 + 4, Math.min(w - n / 2 - 4, q.x)), y = Math.round(q.y - 33); c.fillStyle = INK; c.fillRect(Math.round(x - n / 2) - 1, y - 5, n + 2, 17); c.fillStyle = W; c.fillRect(Math.round(x - n / 2), y - 4, n, 15); c.fillRect(Math.round(q.x) - 1, y + 11, 3, 3); text(c, t, x, y, INK, 1, 0.5); }
+    }
+  }
+
+  // Connection trouble, incoming missiles and the race
+  #online(s, dt) {
+    const { c, w, h } = this, { game } = s, net = game.net, r = net.race, me = net.id; if (net.state !== 'on') this.#plate('CONNECTION LOST. TRYING AGAIN...', w / 2, h * 0.42, RED);
+    if (s.missileWarn > 0) { s.missileWarn -= dt; if (s.missileWarn % 0.3 < 0.18) text(c, 'MISSILE!', w / 2, h * 0.24, RED, 2, 0.5, INK); }
+    if (!r) return; const mine = r.in.includes(me), left = Math.max(0, (net.raceAt - net.now()) / 1000), y = s.input.touch && w < h ? h * 0.2 : 12;
+    if (r.phase === 'lobby') this.#plate(`RACE TO ${r.label} STARTS IN ${Math.ceil(left)}   ${r.in.length} IN`, w / 2, y, GOLD);
+    else if (r.phase === 'count' && mine) text(c, Math.min(3, Math.ceil(left)) || 1, w / 2, h * 0.24, GOLD, 8, 0.5, INK);
+    else if (r.phase === 'go' && mine) { const togo = (x) => Math.hypot(gap(x.x - r.x), gap(x.z - r.z)), my = togo(game.body.pos), done = r.done.findIndex((d) => d.id === me); let place = 1; for (const id of r.in) { if (id === me) continue; const o = game.others.get(id); if (r.done.some((d) => d.id === id) || (o && togo(o.at) < my)) place++; } const t = net.now() - net.raceAt; if (t < 900) text(c, 'GO!', w / 2, h * 0.24, GREEN, 8, 0.5, INK); this.#plate(done >= 0 ? `FINISHED ${TH(done + 1)}` : `${TH(place)} OF ${r.in.length}   ${(my / 1000).toFixed(1)} KM LEFT   ${clock(t)}`, w / 2, y, GOLD); }
+    else if (r.phase === 'over' && (mine || r.done.length)) { const n = Math.min(6, r.done.length), x = w / 2, y0 = Math.round(h * 0.2); c.fillStyle = 'rgba(27,21,48,.84)'; c.fillRect(Math.round(x - 95), y0 - 8, 190, 30 + n * 12); text(c, r.done.length ? `${net.nameOf(r.done[0].id)} WINS` : 'NOBODY FINISHED', x, y0, GOLD, 1, 0.5); r.done.slice(0, n).forEach((d, i) => { text(c, `${i + 1}  ${net.nameOf(d.id)}`, x - 84, y0 + 17 + i * 12, W); text(c, clock(d.ms), x + 84, y0 + 17 + i * 12, DIM, 1, 1); }); }
+  }
+
+  // Who is here, what they are doing, and a button to go there
+  #players(s) {
+    const { c, w, h } = this, { game } = s, net = game.net, L = [{ me: true, name: net.name, color: net.me.color, ...net.card }, ...game.others.values()], cols = L.length > 10 && w > 520 ? 2 : 1, rows = Math.ceil(L.length / cols), cw = Math.min(300, w / cols - 10), rh = Math.min(20, Math.floor((h - 62) / rows)); c.fillStyle = 'rgba(27,21,48,.8)'; c.fillRect(0, 0, w, h);
+    text(c, `${L.length} OF ${net.max} IN THE WORLD`, w / 2, 12, W, 1, 0.5); text(c, `PING ${net.ping} MS`, w / 2, 24, DIM, 1, 0.5); const x0 = w / 2 - (cw * cols + (cols - 1) * 10) / 2;
+    L.forEach((o, i) => { const x = Math.round(x0 + Math.floor(i / rows) * (cw + 10)), y = 38 + (i % rows) * rh; c.fillStyle = '#2b2542'; c.fillRect(x, y, cw, rh - 2); c.fillStyle = COLORS[o.color]; c.fillRect(x + 3, y + 3, 5, rh - 8); text(c, o.name, x + 12, y + (rh - 9) / 2, o.me ? GOLD : W);
+      const doing = o.me ? 'YOU' : !o.seen ? '' : o.ride ? o.ride.spec.label : o.on ? 'ON THE SHIP' : { swim: 'SWIMMING', chute: 'PARACHUTE' }[o.state] || 'ON FOOT'; if (cw > 230) text(c, doing, x + 104, y + (rh - 9) / 2, DIM); text(c, `K${o.kills || 0} W${o.wins || 0}`, x + cw - (o.me ? 6 : 48), y + (rh - 9) / 2, DIM, 1, 1); if (!o.me && o.seen) this.#button(`visit:${o.id}`, x + cw - 42, y + 1, 40, rh - 4, 'GO TO'); });
+    this.#button('resume', w / 2 - 45, h - 20, 90, 16, 'CLOSE', true);
   }
 
   // One line at the bottom that says what you can do right now
   #prompt(s) {
     const { game, input } = s, v = game.ride, me = game.player, key = (k, t) => (input.touch ? t : `${k}   ${t}`), kmh = (d) => (d < 1000 ? `${Math.round(d / 10) * 10} M` : `${(d / 1000).toFixed(1)} KM`);
-    if (!v) { const n = game.nearRide(); if (n) return [key('E', `${n.spec.sea ? 'SAIL' : n.spec.plane ? 'FLY' : 'DRIVE'} THE ${n.spec.label}`), GOLD]; const p = game.person; if (p.state === 'chute') return ['STEER YOUR PARACHUTE']; if (p.state === 'swim') { const f = game.solids.floor(p.pos.x + Math.sin(p.heading) * 1.5, 2.8, p.pos.z - Math.cos(p.heading) * 1.5, 0); if (f > 0.4) return [key('SPACE', 'CLIMB UP'), GOLD]; } return null; }
+    const race = game.net?.race; if (race?.phase === 'lobby' && v && !game.seat && !race.in.includes(game.net.id)) return [key('J', `JOIN THE RACE TO ${race.label}`), GOLD];
+    if (v && game.seat) return [key('E', `GET OUT      ${game.net.nameOf(v.seats?.[0])} IS DRIVING`), DIM];
+    if (!v) { const n = game.nearRide(), with_ = n?.seats?.[0], free = !with_ || n.seats.includes(0); if (n && with_) return free ? [key('E', `RIDE WITH ${game.net.nameOf(with_)}`), GOLD] : null; if (n) return [key('E', `${n.spec.sea ? 'SAIL' : n.spec.plane ? 'FLY' : 'DRIVE'} THE ${n.spec.label}`), GOLD]; const p = game.person; if (p.state === 'chute') return ['STEER YOUR PARACHUTE']; if (p.state === 'swim') { const f = game.solids.floor(p.pos.x + Math.sin(p.heading) * 1.5, 2.8, p.pos.z - Math.cos(p.heading) * 1.5, 0); if (f > 0.4) return [key('SPACE', 'CLIMB UP'), GOLD]; } return null; }
     if (game.filling) return [`FILLING UP  ${Math.round(v.fuel * 100)}%`, GREEN];
     if (v.fuel <= 0) return [v.spec.plane && game.airborne ? key('L', 'NO FUEL. GLIDE DOWN AND LAND') : v.spec.plane ? 'NO FUEL. FIND ANOTHER PLANE' : key('E', 'NO FUEL. GET OUT AND WALK'), RED];
     const far = v.fuel < 0.25 ? game.nearestFuel() : null;
     if (v.spec.plane) { const f = v.flight;
-      if (f.landed) return f.speed < 3 ? [key('W', input.touch ? 'PUSH UP TO TAKE OFF' : 'HOLD TO TAKE OFF      E   GET OUT')] : f.speed > f.spec.lift * 0.9 ? [key('W', 'PULL UP'), GOLD] : null;
+      if (f.landed && s.race) return null; if (f.landed) return f.speed < 3 ? [key('W', input.touch ? 'PUSH UP TO TAKE OFF' : 'HOLD TO TAKE OFF      E   GET OUT')] : f.speed > f.spec.lift * 0.9 ? [key('W', 'PULL UP'), GOLD] : null;
       if (far) return [`LOW FUEL. ${far.at.name} ${kmh(far.d)}`, RED]; if (f.gearDown && s.autoGear) return [f.pos.y - this.world.surface(f.pos.x, f.pos.z) > 45 ? 'AIM FOR THE RUNWAY AND LET IT SINK' : 'HANDS OFF, IT WILL SETTLE', GREEN];
       const near = game.nearestBase(), d = Math.hypot(gap(near.x - f.pos.x), gap(near.z - f.pos.z)); if (game.mode === 'explore' && d < 3200 && f.pos.y < 600 && !game.fighting && game.up !== 0 && s.flown > 25) return [key('L', 'LAND HERE')]; return null; }
-    if (v.flooded) return [key('E', 'THE ENGINE IS FLOODED. SWIM OUT'), RED]; if (far) return [`LOW FUEL. ${far.at.name} ${kmh(far.d)}`, RED]; if (Math.abs(v.speed) < 1.5 && s.sat > 1.5) return [key('E', v.kind === 'ship' ? 'WALK ON DECK' : 'GET OUT')]; return null;
+    if (v.flooded) return [key('E', 'THE ENGINE IS FLOODED. SWIM OUT'), RED]; if (far) return [`LOW FUEL. ${far.at.name} ${kmh(far.d)}`, RED]; if (Math.abs(v.speed) < 1.5 && s.sat > 1.5 && !s.race) return [key('E', v.kind === 'ship' ? 'WALK ON DECK' : 'GET OUT')]; return null;
   }
 
   // Pink marker for the spot you picked on the map
@@ -130,8 +164,9 @@ export class Hud {
   #title(s) {
     const { c, w, h } = this, big = w > 400 ? 6 : 4, y = h * 0.13;
     text(c, 'PLANE GAME', w / 2, y, W, big, 0.5, INK);
-    const by = Math.round(y + big * 7 + 14), wide = w > 300; this.#button('explore', wide ? w / 2 - 126 : w / 2 - 60, by, 120, 22, 'EXPLORE THE WORLD', true); this.#button('dogfight', wide ? w / 2 + 6 : w / 2 - 60, wide ? by : by + 27, 120, 22, 'DOGFIGHT');
-    const K = s.input.touch ? [['LEFT THUMB', 'MOVE AND STEER'], ['RIGHT SIDE', 'LOOK AROUND'], ['BUTTONS', 'CHANGE WITH WHAT YOU DRIVE']] : [['WASD OR ARROWS', 'WALK, DRIVE, SAIL, FLY'], ['MOUSE', 'LOOK, OR STEER A PLANE'], ['E', 'GET IN AND OUT'], ['SHIFT', 'RUN, BOOST'], ['SPACE', 'JUMP, HANDBRAKE, GUNS'], ['M', 'MAP'], ['L', 'LAND A PLANE'], ['B', 'PARACHUTE OUT'], ['C', 'CHANGE CAMERA'], ['P', 'PAUSE AND SETTINGS']];
+    const F = s.finder, up = F.state === 'up', show = F.state !== 'off' && F.state !== 'old', B = [...(show ? [['online', up ? `PLAY ONLINE  ${F.players}/${F.max}` : 'PLAY ONLINE', true]] : []), ['explore', show ? 'EXPLORE ALONE' : 'EXPLORE THE WORLD', !show], ['dogfight', show ? 'DOGFIGHT BOTS' : 'DOGFIGHT', false]];
+    const by = Math.round(y + big * 7 + 14), bw = 124, wide = w > B.length * (bw + 8); B.forEach(([id, l, hot], i) => this.#button(id, wide ? w / 2 - (B.length * (bw + 8) - 8) / 2 + i * (bw + 8) : w / 2 - bw / 2, by + (wide ? 0 : i * 26), bw, 22, l, hot)); if (F.state === 'looking') text(c, 'WAKING THE ONLINE SERVER...', w / 2, by + (wide ? 28 : B.length * 26 + 3), W, 1, 0.5, INK);
+    const K = s.input.touch ? [['LEFT THUMB', 'MOVE AND STEER'], ['RIGHT SIDE', 'LOOK AROUND'], ['BUTTONS', 'CHANGE WITH WHAT YOU DRIVE']] : [['WASD OR ARROWS', 'WALK, DRIVE, SAIL, FLY'], ['MOUSE', 'LOOK, OR STEER A PLANE'], ['E', 'GET IN AND OUT'], ['SHIFT', 'RUN, BOOST'], ['SPACE', 'JUMP, HANDBRAKE, GUNS'], ['M', 'MAP'], ['L', 'LAND A PLANE'], ['B', 'PARACHUTE OUT'], ['C', 'CHANGE CAMERA'], ['P', 'PAUSE AND SETTINGS'], ...(show ? [['ENTER, TAB', 'CHAT, PLAYERS']] : [])];
     // Two columns of controls on wide screens, one on phones held upright
     const cols = w > 460 && K.length > 3 ? 2 : 1, rows = Math.ceil(K.length / cols), cw = cols === 2 ? Math.min(250, w / 2 - 6) : 0, y0 = h - rows * 11 - 5;
     c.fillStyle = 'rgba(27,21,48,.72)'; c.fillRect(0, y0 - 7, w, h);
@@ -140,14 +175,16 @@ export class Hud {
 
   #menu(s) {
     const { c, w, h } = this, o = s.options, g = s.game; c.fillStyle = 'rgba(27,21,48,.72)'; c.fillRect(0, 0, w, h);
-    const rows = [['resume', 'KEEP GOING', 1], ['openmap', 'MAP'], ...(g.mode === 'explore' ? [['hunted', `ENEMY JETS  ${g.hunted ? 'ON' : 'OFF'}`]] : []), ['rescue', 'GO TO THE NEAREST AIRPORT'], ['style', `FLYING  ${o.easy ? 'EASY' : 'PRO (FULL LOOPS AND ROLLS)'}`], ['invert', `UP MEANS  ${o.invert ? 'NOSE DOWN' : 'NOSE UP'}`], ['pixels', `PIXEL SIZE  ${o.pixels ? o.pixels : 'AUTO'}`], ['sound', `SOUND  ${o.sound ? 'ON' : 'OFF'}`]];
-    const gapY = Math.min(23, (h - 50) / rows.length), y = Math.round((h - rows.length * gapY) / 2 + 12); text(c, 'PAUSED', w / 2, y - 22, W, 2, 0.5, INK); rows.forEach(([id, l, hot], i) => this.#button(id, w / 2 - 108, y + i * gapY, 216, gapY - 4, l, hot));
+    const on = !!g.net, rows = [['resume', 'KEEP GOING', 1], ['openmap', 'MAP'], ...(on ? [['players', 'PLAYERS'], ['race', s.way ? 'RACE TO MY MARKER' : 'START A RACE'], ['invite', s.copied ? 'LINK COPIED' : 'COPY THE LINK FOR FRIENDS']] : []), ...(g.mode === 'explore' && !on ? [['hunted', `ENEMY JETS  ${g.hunted ? 'ON' : 'OFF'}`]] : []), ['rescue', 'GO TO THE NEAREST AIRPORT'], ['style', `FLYING  ${o.easy ? 'EASY' : 'PRO (FULL LOOPS AND ROLLS)'}`], ['invert', `UP MEANS  ${o.invert ? 'NOSE DOWN' : 'NOSE UP'}`], ['pixels', `PIXEL SIZE  ${o.pixels ? o.pixels : 'AUTO'}`], ['sound', `SOUND  ${o.sound ? 'ON' : 'OFF'}`], ...(on ? [['quit', 'LEAVE THE ONLINE WORLD']] : [])];
+    const gapY = Math.min(23, (h - 50) / rows.length), y = Math.round((h - rows.length * gapY) / 2 + 12); text(c, on ? 'MENU' : 'PAUSED', w / 2, y - 22, W, 2, 0.5, INK); rows.forEach(([id, l, hot], i) => this.#button(id, w / 2 - 108, y + i * gapY, 216, gapY - 4, l, hot));
   }
 
   #touch(s) {
     const { c, w, h } = this, { input, game } = s, t = input.held, v = game.ride, air = game.airborne; const b = (id, x, y, r, l, on) => { ring(c, x, y, r, INK); ring(c, x, y, r - 1, on ? GOLD : W); text(c, l, x, y - 3, on ? GOLD : W, 1, 0.5, INK); this.zones.push({ id, x: x - r, y: y - r, w: r * 2, h: r * 2 }); };
+    if (game.net) { b('chat', w - 20, 72, 13, 'CHAT'); const q = game.net.race; if (q?.phase === 'lobby' && v && !game.seat && !q.in.includes(game.net.id)) b('joinrace', w / 2, h * 0.32, 22, 'RACE!', true); }
     b('pause', w - 20, 42, 12, 'II'); b('openmap', w - 50, 42, 13, 'MAP'); b('camera', w - 82, 42, 13, 'CAM');
-    if (!v) { b('jump', w - 40, h - 42, 26, 'JUMP', t.jump); if (game.nearRide()) b('use', w - 100, h - 34, 22, 'GET IN', true); }
+    if (v && game.seat) { b('use', w - 40, h - 42, 26, 'GET OUT'); }
+    else if (!v) { b('jump', w - 40, h - 42, 26, 'JUMP', t.jump); if (game.nearRide()) b('use', w - 100, h - 34, 22, 'GET IN', true); }
     else if (v.spec.plane) { if (air) { if (v.kind === 'jet') { b('gun', w - 40, h - 42, 28, 'GUN', t.gun); b('missile', w - 94, h - 28, 20, 'MSL', t.missile); } b('boost', w - 32, h - 98, 20, 'BOOST', t.boost); b('gear', w - 84, h - 76, 18, 'LAND', v.flight.gearDown); b('bail', w - 124, h - 60, 13, 'OUT'); } else { b('boost', w - 42, h - 46, 28, 'GO', t.boost); b('brake', w - 100, h - 32, 20, 'STOP', t.brake); if (v.speed < 6) b('use', w - 34, h - 106, 22, 'GET OUT'); } }
     else { b('boost', w - 40, h - 42, 26, 'BOOST', t.boost); b('brake', w - 96, h - 30, 20, 'BRAKE', t.brake); if (Math.abs(v.speed) < 9) b('use', w - 34, h - 102, 22, 'GET OUT'); }
     const j = input.thumb; if (j) { ring(c, j.x0, j.y0, 26, 'rgba(255,247,234,.6)'); disc(c, j.x, j.y, 9, 'rgba(255,247,234,.7)'); } else { ring(c, 52, h - 52, 26, 'rgba(255,247,234,.35)'); text(c, v ? 'STEER' : 'MOVE', 52, h - 55, 'rgba(255,247,234,.6)', 1, 0.5); }

@@ -10,8 +10,8 @@ const cache = {}; const once = (k, fn) => (cache[k] ||= shape(fn));
 
 // ---------- the pilot ----------
 export class PersonModel extends THREE.Group {
-  constructor(shared) {
-    super(); const m = (g) => paintMesh(g, shared); const SUIT = rgb(0x3f93a6), SUIT2 = rgb(0x33406e), SKIN = rgb(0xc98a5e), HAIR = rgb(0x2b1d2e), SCARF = rgb(0xf4e3c0);
+  constructor(shared, jacket = '#3f93a6') {
+    super(); const m = (g) => paintMesh(g, shared); const SUIT = rgb(parseInt(jacket.slice(1), 16)), SUIT2 = rgb(0x33406e), SKIN = rgb(0xc98a5e), HAIR = rgb(0x2b1d2e), SCARF = rgb(0xf4e3c0);
     this.hips = new THREE.Group(); this.add(this.hips);
     this.torso = m(shape((b) => { b.box(0, 0.30, 0, 0.21, 0.29, 0.125, SUIT, SUIT, 1.08); b.box(0, 0.02, 0, 0.205, 0.05, 0.13, DARK); b.box(0, 0.33, 0.2, 0.16, 0.2, 0.08, rgb(0xe07a2c), rgb(0xf2a03c)); b.box(0, 0.61, 0, 0.13, 0.05, 0.13, SCARF); b.box(0.06, 0.5, 0.16, 0.045, 0.16, 0.03, SCARF); })); this.hips.add(this.torso);
     this.head = m(shape((b) => { b.post(0, -0.03, 0.05, 0, 0.055, 0.055, SKIN, 6); b.loft([{ z: -0.12, y: 0.12, w: 0.07, h: 0.09 }, { z: -0.06, y: 0.13, w: 0.105, h: 0.125 }, { z: 0.05, y: 0.14, w: 0.108, h: 0.13 }, { z: 0.10, y: 0.14, w: 0.07, h: 0.09 }], 8, () => SKIN); b.loft([{ z: -0.115, y: 0.215, w: 0.085, h: 0.05 }, { z: -0.07, y: 0.185, w: 0.128, h: 0.105 }, { z: 0.05, y: 0.165, w: 0.138, h: 0.135 }, { z: 0.135, y: 0.155, w: 0.075, h: 0.085 }], 8, (a, i, k) => (k === 1 || k === 2 ? RED : WHITE)); b.box(0, 0.205, -0.115, 0.085, 0.03, 0.025, GLASS, GLINT); b.box(0, 0.055, 0.07, 0.09, 0.05, 0.045, HAIR); })); this.head.position.y = 0.66; this.torso.add(this.head);
@@ -23,6 +23,7 @@ export class PersonModel extends THREE.Group {
     this.chute = new THREE.Group(); this.chute.add(paintMesh(shape((b) => { const n = 10, R = [[0, 1.75], [1.6, 1.4], [2.8, 0.5], [3.2, -0.3]]; for (let k = 0; k < n; k++) for (let i = 0; i < 3; i++) { const P = (q, [r, y]) => { const a = q / n * Math.PI * 2; return [Math.sin(a) * r, y + 6, Math.cos(a) * r]; }; const c = k % 2 ? RED : WHITE; b.quad(P(k, R[i + 1]), P(k + 1, R[i + 1]), P(k + 1, R[i]), P(k, R[i]), c); b.quad(P(k, R[i]), P(k + 1, R[i]), P(k + 1, R[i + 1]), P(k, R[i + 1]), rgb(0x8a4a5a)); } for (let k = 0; k < n; k += 2) { const a = k / n * Math.PI * 2; b.quad([Math.sin(a) * 3.2, 5.7, Math.cos(a) * 3.2], [Math.sin(a) * 3.2 + 0.03, 5.7, Math.cos(a) * 3.2], [0.03, 0.9, 0], [0, 0.9, 0], WHITE); b.quad([0, 0.9, 0], [0.03, 0.9, 0], [Math.sin(a) * 3.2 + 0.03, 5.7, Math.cos(a) * 3.2], [Math.sin(a) * 3.2, 5.7, Math.cos(a) * 3.2], WHITE); } }), shared, true, false)); this.add(this.chute); this.open = 0;
     this.traverse((o) => { o.frustumCulled = false; });
   }
+  dispose() { this.traverse((o) => o.geometry?.dispose()); }
   pose(p, dt, seated = false) {
     const t = p.stride, S = seated ? 'sit' : p.state, k = 1 - Math.exp(-14 * dt), run = S === 'run', to = (o, x, z = 0) => { o.rotation.x += (x - o.rotation.x) * k; o.rotation.z += (z - o.rotation.z) * k; };
     let y = 0.92, tip = 0; const a = Math.sin(t);
