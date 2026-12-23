@@ -1,0 +1,198 @@
+// Draws the game: owns the 3D scene, the models and the cameras.
+import * as THREE from 'three';
+import { Landscape } from './landscape.js';
+import { JetModel } from './jet.js';
+import { PersonModel, VehicleModel, Blob } from './models.js';
+import { Town } from './town.js';
+import { Ribbons, Trail, Puffs } from './effects.js';
+
+export const VIEWS = ['chase', 'cockpit', 'top'];
+const ease = (r, dt) => 1 - Math.exp(-r * dt), clamp = THREE.MathUtils.clamp;
+const Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _t = new THREE.Vector3();
+// How each thing is filmed: camera distance, height it looks at, first-person eye, height from above
+const SHOT = { foot: { far: 5, up: 1.55, eye: [0, 1.68, -0.12], top: 42 }, car: { far: 8.5, up: 1.7, eye: [0, 1.3, -0.95], top: 85 }, jeep: { far: 8.5, up: 1.9, eye: [-0.3, 1.5, -0.66], top: 85 }, boat: { far: 13, up: 2.0, eye: [0, 1.95, 0.6], top: 110 }, ship: { far: 98, up: 15, eye: [0, 12.2, 5.2], top: 230 } };
+
+export class View {
+  constructor(canvas, world) {
+    this.world = world;
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.gl.outputColorSpace = THREE.LinearSRGBColorSpace; // the shaders already write screen colours
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.6, 12000);
+    this.shared = { uTime: { value: 0 }, uPx: { value: 0.004 } };
+    this.land = new Landscape(this.scene, world, this.shared);
+    this.town = new Town(this.scene, world, this.shared);
+    this.ribbons = new Ribbons(this.scene, this.shared);
+    this.puffs = new Puffs(this.scene, this.shared);
+    this.person = new PersonModel(this.shared); this.scene.add(this.person); this.blob = new Blob(this.shared); this.scene.add(this.blob);
+    this.jets = new Map(); this.rides = new Map(); this.mode = 'chase'; this.shake = 0; this.fov = 62;
+    this.camQ = new THREE.Quaternion(); this.at = new THREE.Vector3(); this.atQ = new THREE.Quaternion(); this.eye = { yaw: 0, pitch: -0.12 }; this.pull = 5; this.fresh = true;
+  }
+
+  resize(w, h) { this.w = w; this.h = h; this.gl.setSize(w, h, false); this.camera.aspect = w / h; }
+  setMode(m) { this.mode = m; this.fresh = true; }
+
+  #jet(p) {
+    let j = this.jets.get(p.id);
+    if (!j) { j = { model: new JetModel('enemy', this.shared), trails: [new Trail(), new Trail()], pos: new THREE.Vector3(), quat: new THREE.Quaternion(), smoke: 0 }; this.jets.set(p.id, j); this.scene.add(j.model); }
+    return j;
+  }
+  #ride(v) {
+    let j = this.rides.get(v.id);
+    if (!j) {
+      const jet = v.kind === 'jet', sea = v.spec.sea; j = { model: jet ? new JetModel('you', this.shared) : new VehicleModel(v, this.shared), pos: new THREE.Vector3(), quat: new THREE.Quaternion(), smoke: 0, puff: 0, trails: [], blob: v.spec.land || v.spec.plane ? new Blob(this.shared) : null };
+      if (v.spec.plane) j.trails = [new Trail(), new Trail()]; else if (sea) j.trails = [0, 1].map(() => new Trail(v.kind === 'ship' ? 14 : 3.6, { c: [0.90, 0.96, 0.96], w: v.kind === 'ship' ? 0.9 : 0.22, grow: v.kind === 'ship' ? 0.7 : 0.75, gap: v.kind === 'ship' ? 0.4 : 0.09, flat: true })); else j.trails = [0, 1].map(() => new Trail(7, { c: [0.22, 0.18, 0.28], w: 0.13, gap: 0.05, flat: true }));
+      this.rides.set(v.id, j); this.scene.add(j.model); if (j.blob) this.scene.add(j.blob);
+    }
+    return j;
+  }
+
+  events(list) {
+    for (const e of list) {
+      if (e.type === 'kill') {
+        this.puffs.explode(e.pos, 1.7, e.vel); if (e.how === 'splash') this.puffs.splash(e.pos, 5);
+        if (!e.pilot.bot) this.shake = 1.4; else { const d = this.camera.position.distanceTo(e.pos); this.shake = Math.max(this.shake, 0.6 * Math.max(0, 1 - d / 900)); }
+      }
+      else if (e.type === 'boom') this.puffs.explode(e.pos, e.size);
+      else if (e.type === 'plop') this.puffs.splash(e.pos, 0.4);
+      else if (e.type === 'dust') this.puffs.add(0, e.pos, null, 2, 6, 0.7, 0.35);
+      else if (e.type === 'touchdown') { this.shake = Math.max(this.shake, 0.35 * e.pilot.flight.touch); if (e.wet) this.puffs.splash(e.pos, 1.5); else for (let i = 0; i < 6; i++) this.puffs.add(0, _v.copy(e.pos).setY(e.pos.y - 1.4), _w.set((Math.random() - 0.5) * 6, 1, (Math.random() - 0.5) * 6), 0.7, 2.4, 0.9, 0.2); }
+      else if (e.type === 'bump') { this.shake = Math.max(this.shake, e.hard * 0.8); for (let i = 0; i < 8; i++) this.puffs.add(2, _v.copy(e.pos).setY(e.pos.y + 0.7), _w.set((Math.random() - 0.5) * 16, 5 + Math.random() * 5, (Math.random() - 0.5) * 16), 0.09, 0, 0.5); }
+      else if (e.type === 'hit') { for (let i = 0; i < 4; i++) this.puffs.add(2, e.pos, _v.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(60).add(e.pilot.flight.vel), 0.6, 0, 0.35); if (!e.pilot.bot) this.shake = Math.max(this.shake, 0.45); }
+      else if (e.type === 'respawn' || e.type === 'enter' || e.type === 'leave' || e.type === 'bail') { this.fresh = e.type === 'respawn' || (e.type === 'enter' && e.ride.spec.plane); if (e.type === 'respawn') for (const j of this.rides.values()) for (const t of j.trails) t.points.length = 0; }
+    }
+  }
+
+  // eye: where you look on foot and in cars. back: look behind (planes).
+  draw(game, dt, eye = this.eye, back = null) {
+    this.shared.uTime.value += dt; this.eye = eye;
+    const me = game.player, k = game.blend ?? 1, seen = new Set(), ride = game.ride, inside = this.mode === 'cockpit';
+    // ---- everything is drawn between the last two physics steps, so motion is perfectly smooth ----
+    const body = game.body; this.at.lerpVectors(body.prevPos, body.pos, k); if (ride) this.atQ.slerpQuaternions(ride.prevQuat, ride.quat, k);
+    for (const p of game.pilots) { if (!p.bot) continue; const j = this.#jet(p), f = p.flight; seen.add(p.id); j.pos.lerpVectors(f.prevPos, f.pos, k); j.quat.slerpQuaternions(f.prevQuat, f.quat, k); j.model.visible = p.alive; }
+    for (const [id, j] of this.jets) if (!seen.has(id)) { this.scene.remove(j.model); this.jets.delete(id); }
+    this.#camera(game, dt, back);
+    const cam = this.camera.position, px = this.shared.uPx.value;
+
+    this.ribbons.begin(this.camera, px);
+    for (const p of game.pilots) if (p.bot) this.#plane(this.jets.get(p.id), p.flight, p.alive, p.hp, false, dt);
+    seen.clear();
+    for (const v of game.vehicles) {
+      const d = Math.hypot(v.pos.x - cam.x, v.pos.z - cam.z), mine = v === ride; if (!v.alive || (!mine && d > (v.kind === 'ship' ? 5500 : 1600))) continue;
+      const j = this.#ride(v); seen.add(v.id); j.pos.lerpVectors(v.prevPos, v.pos, k); j.quat.slerpQuaternions(v.prevQuat, v.quat, k);
+      if (v.spec.plane) { this.#plane(j, v.flight, true, mine ? me.hp : v.hp, mine, dt); if (v.kind === 'mini') j.model.pose(v, dt); }
+      else { j.model.position.copy(j.pos); j.model.quaternion.copy(j.quat); j.model.visible = !(mine && inside && v.kind === 'ship'); j.model.pose(v, dt); this.#tracks(j, v, dt); }
+      if (j.blob) this.#shade(j.blob, j.pos, v.heading, v.spec.plane ? (v.kind === 'jet' ? [9, 16] : [8, 7]) : [2.3, 4.9], v.spec.plane ? !v.flight.landed : v.air);
+    }
+    for (const [id, j] of this.rides) if (!seen.has(id)) { this.scene.remove(j.model); if (j.blob) this.scene.remove(j.blob); this.rides.delete(id); }
+    this.#you(game, dt, inside);
+
+    for (const b of game.bullets) {
+      _v.copy(b.pos).addScaledVector(b.vel, -0.012);
+      b.by === me ? this.ribbons.piece(_v, b.pos, 0.2, 0.28, 1, 0.96, 0.72, 1, 1) : this.ribbons.piece(_v, b.pos, 0.2, 0.28, 1, 0.45, 0.25, 1, 1);
+    }
+    for (const m of game.missiles) {
+      _w.set(0, 0, 3).applyQuaternion(m.quat); _v.copy(m.pos).add(_w);
+      this.ribbons.piece(_v, _w.copy(m.pos).sub(_w), 0.22, 0.14, 1, 1, 1, 1, 1);
+      m.puff = (m.puff || 0) + dt * m.speed; let n = 0;
+      while (m.puff > 7 && n++ < 6) { m.puff -= 7; _w.set(0, 0, 4 + m.puff).applyQuaternion(m.quat).add(m.pos); this.puffs.add(0, _w, null, 0.9 + Math.random() * 0.4, 1.7, 1.7 + Math.random() * 0.6); }
+      this.puffs.add(1, _v, null, 0.9, 0, 0.05);
+    }
+    this.ribbons.end(); this.puffs.update(dt);
+    this.land.update(this.camera, cam.y - this.world.surface(cam.x, cam.z)); this.town.update(this.camera);
+    this.gl.render(this.scene, this.camera);
+  }
+
+  #shade(blob, pos, heading, size, high) {
+    const g = this.world.ground(pos.x, pos.z), sn = Math.sin(heading), c = Math.cos(heading), H = (a, b) => this.world.ground(pos.x + sn * a + c * b, pos.z - c * a + sn * b), up = pos.y - g;
+    blob.visible = !high && up < 3.2 && up > -0.6 && pos.y > 0.15; if (!blob.visible) return; blob.position.set(pos.x, Math.max(g, Math.min(pos.y, g + 3)) + 0.07, pos.z); if (up > 2) blob.position.y = g + 0.07; blob.scale.set(size[0], 1, size[1]);
+    _v.set(-sn * 2, H(-1, 0) - H(1, 0), c * 2).normalize(); _w.set(c * 2, H(0, 1) - H(0, -1), sn * 2).normalize(); _t.crossVectors(_v, _w).normalize(); _w.crossVectors(_t, _v); blob.quaternion.setFromRotationMatrix(M.makeBasis(_w, _t, _v));
+  }
+
+  #plane(j, f, alive, hp, mine, dt) {
+    const d = this.camera.position.distanceTo(j.pos), m = j.model, jet = f.spec.lift > 40, out = !(mine && this.mode === 'cockpit'); m.visible = alive && out;
+    // Far enemies are drawn a bit larger, so there is something to aim at.
+    m.position.copy(j.pos); m.quaternion.copy(j.quat); m.scale.setScalar(mine || f.landed ? 1 : clamp(1 + (d - 250) / 900, 1, 3)); if (m.dropShadow) { m.pose(f); if (mine || d < 1500) m.dropShadow(this.world, f); }
+    if (f.landed) { if (f.speed > 12 && this.world.height(j.pos.x, j.pos.z) < -0.3) { j.smoke += dt; if (j.smoke > 0.05) { j.smoke = 0; this.puffs.add(3, _v.copy(j.pos).setY(0.3), _w.set((Math.random() - 0.5) * 7, 4, (Math.random() - 0.5) * 7), 0.6, 1.5, 0.6); } } for (const t of j.trails) t.points.length = 0; return; }
+    const pull = Math.min(1, 0.28 + Math.abs(f.g - 1) * 0.12 + f.boost * 0.4) * (jet ? 1 : 0.5);
+    for (let i = 0; i < 2; i++) { _v.set((i ? 1 : -1) * (jet ? 6.9 : 5.4), jet ? -0.02 : 1.15, jet ? 4 : 0).applyQuaternion(j.quat).add(j.pos); if (!alive) continue; j.trails[i].update(dt, _v, pull); if (out) j.trails[i].draw(this.ribbons, _v); }
+    if (alive && hp < 45) { j.smoke += dt; if (j.smoke > 0.04) { j.smoke = 0; this.puffs.add(0, _v.set(0, 0, 7).applyQuaternion(j.quat).add(j.pos), _w.copy(f.vel).multiplyScalar(0.3), 1.4, 5, 1.6, 0.8); if (hp < 22) this.puffs.add(1, _v, _w, 1.3, 1, 0.3); } }
+  }
+
+  // Dust and skid marks behind cars, wakes and spray behind boats
+  #tracks(j, v, dt) {
+    const s = Math.sin(v.heading), c = Math.cos(v.heading), sp = Math.abs(v.speed); j.puff += dt;
+    const spot = (a, b, y) => _t.set(j.pos.x + s * a + c * b, y, j.pos.z - c * a + s * b);
+    if (v.spec.land) {
+      const skid = !v.air && v.onRoad && v.slide > 3.2; for (let i = 0; i < 2; i++) { spot(-1.3, i ? 0.8 : -0.8, j.pos.y + 0.05); j.trails[i].update(dt, _t, skid ? 0.75 : 0); j.trails[i].draw(this.ribbons, null); }
+      if (!v.air && sp > 7 && (!v.onRoad || skid) && j.puff > 0.05 && j.pos.y > 0.3) { j.puff = 0; spot(-2, Math.random() * 1.6 - 0.8, j.pos.y + 0.3); this.puffs.add(0, _t, _w.set((Math.random() - 0.5) * 2, 1.2, (Math.random() - 0.5) * 2), 0.35, 1.5, 0.9, skid ? 0 : 0.22); }
+      if (this.world.height(j.pos.x, j.pos.z) < -0.2 && sp > 1 && j.pos.y < 0.5 && j.puff > 0.05) { j.puff = 0; this.puffs.splash(spot(1, 0, 0.2), 0.12); }
+      if (v.hp < 45 && j.puff > 0.05) { j.puff = 0; this.puffs.add(0, spot(1.6, 0, j.pos.y + 1), null, 0.3, 1.1, 1.1, 0.8); }
+    } else {
+      const big = v.kind === 'ship'; for (let i = 0; i < 2; i++) { spot(big ? -31 : -2.6, (i ? 1 : -1) * (big ? 4 : 0.85), 0.09); j.trails[i].update(dt, _t, clamp(sp / (big ? 8 : 12), 0, 0.9)); j.trails[i].draw(this.ribbons, _t.clone()); }
+      if (sp > (big ? 3 : 9) && j.puff > 0.045) { j.puff = 0; for (const q of [-1, 1]) this.puffs.add(3, spot(big ? 31 : 1.8, q * (big ? 2.2 : 0.9), 0.35), _w.set(c * q * (big ? 5 : 3.5) + v.vel.x * 0.35, 2.6 + sp * 0.07, s * q * (big ? 5 : 3.5) + v.vel.z * 0.35), big ? 0.7 : 0.22, big ? 2.2 : 1.1, 0.55); }
+    }
+  }
+
+  #you(game, dt, inside) {
+    const p = game.person, r = game.ride, m = this.person, me = game.player, seat = r?.spec.seat;
+    m.visible = me.alive && !(r && !seat) && !inside; this.blob.visible = false; if (!m.visible) return;
+    if (seat) { m.position.set(...seat).applyQuaternion(this.atQ).add(this.at); m.quaternion.copy(this.atQ); m.scale.setScalar(r.kind === 'car' ? 0.62 : 0.85); m.position.y -= r.kind === 'ship' ? 0 : 0.35; m.visible = r.kind !== 'ship'; m.pose(p, dt, true); return; }
+    m.scale.setScalar(1); m.position.copy(this.at); m.quaternion.setFromAxisAngle(Y, -p.heading); m.pose(p, dt); this.#shade(this.blob, this.at, 0, [0.85, 0.85], p.state === 'chute' || p.state === 'swim');
+    this.step = (this.step || 0) + dt; if (p.state === 'swim' && p.speed > 1 && this.step > 0.12) { this.step = 0; this.puffs.add(3, _v.copy(this.at).setY(0.1), _w.set((Math.random() - 0.5) * 1.5, 1.6, (Math.random() - 0.5) * 1.5), 0.09, 0.3, 0.45); } if (p.state === 'run' && this.step > 0.2) { this.step = 0; this.puffs.add(0, _v.copy(this.at).setY(this.at.y + 0.08), _w.set(0, 0.5, 0), 0.1, 0.5, 0.5, 0.2); }
+  }
+
+  #camera(game, dt, back) {
+    const cam = this.camera, me = game.player, ride = game.ride, f = game.flying ? ride.flight : null, body = game.body;
+    this.shake = Math.max(0, this.shake - dt * 1.8); let wantFov = 62, nearBy = false;
+    if (!me.alive) {
+      // Circle slowly around the place it happened.
+      this.orbit = (this.orbit || 0) + dt * 0.35;
+      _v.copy(this.at).add(_w.set(Math.sin(this.orbit) * 110, 48, Math.cos(this.orbit) * 110)); _v.y = Math.max(_v.y, this.world.surface(_v.x, _v.z) + 25);
+      cam.position.lerp(_v, ease(2, dt)); cam.up.copy(Y); cam.lookAt(this.at); wantFov = 55;
+    } else if (this.mode === 'top') {
+      const S = f ? { top: (f.spec.lift > 40 ? 170 : 110) } : SHOT[body.kind], sp = Math.abs(body.speed); _v.set(this.at.x + body.vel.x * 0.28, this.at.y + S.top + sp * (f ? 0.3 : 1.1), this.at.z + body.vel.z * 0.28);
+      if (this.fresh) cam.position.copy(_v); else { cam.position.x += (_v.x - cam.position.x) * ease(8, dt); cam.position.z += (_v.z - cam.position.z) * ease(8, dt); cam.position.y += (_v.y - cam.position.y) * ease(3, dt); }
+      cam.quaternion.setFromAxisAngle(X, -Math.PI / 2); wantFov = 52;
+    } else if (f) {
+      const jet = f.spec.lift > 40; wantFov = 62 + f.boost * 13 * (jet ? 1 : 0.5) + Math.max(0, f.speed - 200) * 0.03 - f.brake * 4;
+      if (this.mode === 'cockpit') {
+        cam.position.set(0, jet ? 1.35 : 1.0, jet ? -5.4 : -0.9).applyQuaternion(this.atQ).add(this.at); cam.quaternion.copy(this.atQ); nearBy = true;
+        if (back) cam.quaternion.multiply(_q.setFromAxisAngle(Y, -back.x)).multiply(_q2.setFromAxisAngle(X, back.y)); wantFov = 68 + f.boost * 9;
+      } else {
+        // Chase: the camera turns after the plane with a small delay, and leans about half as much.
+        _q.copy(this.atQ); if (f.easy) _q.multiply(_q2.setFromAxisAngle(Z, f.bank * 0.48));
+        if (this.fresh) this.camQ.copy(_q); else this.camQ.slerp(_q, ease(5.2, dt));
+        _q2.copy(this.camQ); if (back) _q2.multiply(_q.setFromAxisAngle(Y, -back.x)).multiply(_q.setFromAxisAngle(X, back.y));
+        const far = (jet ? 27 : 17) + f.boost * 4 - f.brake * (f.landed ? 0 : 5); _v.set(0, jet ? 7.6 : 4.8, far).applyQuaternion(_q2).add(this.at); _v.y = Math.max(_v.y, this.world.surface(_v.x, _v.z) + 1.6);
+        cam.position.copy(_v); cam.quaternion.copy(_q2).multiply(_q.setFromAxisAngle(X, -0.10));
+      }
+    } else {
+      const S = SHOT[body.kind], e = this.eye; nearBy = true; _q.setFromAxisAngle(Y, -e.yaw).multiply(_q2.setFromAxisAngle(X, e.pitch));
+      if (this.mode === 'cockpit') { _v.set(...S.eye); ride ? _v.applyQuaternion(this.atQ) : _v.applyAxisAngle(Y, -e.yaw); cam.position.copy(_v).add(this.at); if (body.state === 'swim') cam.position.y = Math.max(cam.position.y, 0.35); cam.quaternion.copy(_q); wantFov = 70; }
+      else {
+        const sp = Math.abs(body.speed); wantFov = 62 + (ride ? Math.min(14, sp * 0.26) : body.state === 'run' ? 4 : 0); _t.copy(this.at); _t.y += S.up + (body.state === 'swim' ? 0.6 : 0); if (!ride) { _w.set(0.42, 0, 0).applyAxisAngle(Y, -e.yaw); _t.add(_w); }
+        const want = S.far * (body.state === 'chute' ? 2.4 : 1) + (ride ? sp * 0.05 : 0); _w.set(0, 0.12, 1).applyQuaternion(_q); let far = want;
+        // Come closer when a hill or a wall is in the way
+        for (let i = 1; i <= 8; i++) { const d = want * i / 8; _v.copy(_t).addScaledVector(_w, d); if (_v.y < this.world.ground(_v.x, _v.z) + 0.35) { far = Math.min(far, d); _w.y = Math.max(_w.y, (this.world.ground(_v.x, _v.z) + 0.4 - _t.y) / d); } const y0 = _v.x, z0 = _v.z; if (body.kind !== 'ship' && game.solids.push(_v, 0.25, 0.3, 0, game.ride?.hull?.[0], false) > 0) { far = Math.max(0.8, want * (i - 1) / 8); break; } _v.x = y0; _v.z = z0; }
+        this.pull = this.fresh ? far : this.pull + (far - this.pull) * ease(far < this.pull ? 18 : 4, dt); cam.position.copy(_t).addScaledVector(_w, this.pull); cam.position.y = Math.max(cam.position.y, this.world.ground(cam.position.x, cam.position.z) + 0.35); cam.quaternion.copy(_q);
+      }
+    }
+    this.fresh = false;
+    const rumble = this.shake + (f ? f.boost * 0.05 : 0) * (me.alive ? 1 : 0);
+    if (rumble > 0.001) { const t = this.shared.uTime.value; cam.quaternion.multiply(_q.setFromAxisAngle(X, Math.sin(t * 47) * 0.02 * rumble)).multiply(_q.setFromAxisAngle(Z, Math.sin(t * 39 + 1) * 0.026 * rumble)); }
+    this.fov += (wantFov - this.fov) * ease(3.5, dt);
+    // Narrow phone screens need a wider lens.
+    cam.fov = cam.aspect < 1.3 ? Math.min(85, this.fov * 1.2) : this.fov; cam.near = nearBy ? 0.18 : 0.6; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    this.shared.uPx.value = 2 * Math.tan(cam.fov * Math.PI / 360) / this.h;
+  }
+
+  // Where something in the world lands on the screen, in game pixels.
+  project(v) {
+    _v.copy(v).project(this.camera);
+    const x = (_v.x * 0.5 + 0.5) * this.w, y = (0.5 - _v.y * 0.5) * this.h, behind = _v.z > 1;
+    return { x, y, behind, on: !behind && x > 4 && y > 4 && x < this.w - 4 && y < this.h - 4 };
+  }
+}
+const M = new THREE.Matrix4();
