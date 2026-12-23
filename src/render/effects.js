@@ -29,6 +29,11 @@ export class Ribbons {
       q.x + s.x * w2, q.y + s.y * w2, q.z + s.z * w2, q.x - s.x * w2, q.y - s.y * w2, q.z - s.z * w2], i * 12);
     col.set([r, g, b, ap, r, g, b, ap, r, g, b, aq, r, g, b, aq], i * 16);
   }
+  // Lies flat, for wakes on the water and skid marks on the ground
+  flat(p, q, w1, w2, r, g, b, ap, aq) {
+    if (this.n >= this.max) return; const dx = q.x - p.x, dz = q.z - p.z, L = Math.hypot(dx, dz); if (L < 1e-4 || L > 60) return; const sx = -dz / L, sz = dx / L, i = this.n++;
+    this.pos.set([p.x + sx * w1, p.y, p.z + sz * w1, p.x - sx * w1, p.y, p.z - sz * w1, q.x + sx * w2, q.y, q.z + sz * w2, q.x - sx * w2, q.y, q.z - sz * w2], i * 12); this.col.set([r, g, b, ap, r, g, b, ap, r, g, b, aq, r, g, b, aq], i * 16);
+  }
   end() {
     this.geo.setDrawRange(0, this.n * 6);
     for (const k of ['position', 'tint']) { const at = this.geo.getAttribute(k); at.clearUpdateRanges(); at.addUpdateRange(0, this.n * 4 * at.itemSize); at.needsUpdate = true; }
@@ -37,11 +42,12 @@ export class Ribbons {
 
 // A wing-tip trail: a list of points that fade with age.
 export class Trail {
-  constructor(life = 2.6) { this.points = []; this.life = life; this.t = 0; }
+  // look: colour, start width, how fast it widens, seconds between points
+  constructor(life = 2.6, look = {}) { this.points = []; this.life = life; this.t = 0; this.look = { c: [1, 0.97, 0.97], w: 0.1, grow: 0, gap: 0.045, ...look }; }
   update(dt, at, strength) {
     this.t += dt;
     const last = this.points.at(-1);
-    if (!last || this.t - last.t > 0.045) this.points.push({ p: at.clone(), t: this.t, a: strength });
+    if (!last || this.t - last.t > this.look.gap) this.points.push({ p: at.clone(), t: this.t, a: strength });
     while (this.points.length && this.t - this.points[0].t > this.life) this.points.shift();
   }
   draw(rib, at) {
@@ -49,7 +55,7 @@ export class Trail {
     for (let i = 0; i < P.length; i++) {
       const a = P[i], b = P[i + 1], fa = a.a * (1 - (this.t - a.t) / this.life);
       const fb = b ? b.a * (1 - (this.t - b.t) / this.life) : a.a;
-      if (fa > 0.03 || fb > 0.03) rib.piece(a.p, b ? b.p : at, 0.12, 0.09, 1, 0.97, 0.97, fa, fb);
+      const L = this.look, end = b ? b.p : at; if ((fa > 0.03 || fb > 0.03) && end) (L.flat ? rib.flat : rib.piece).call(rib, a.p, end, L.w + L.grow * (this.t - a.t), L.w + (b ? L.grow * (this.t - b.t) : 0), ...L.c, fa, fb);
     }
   }
 }

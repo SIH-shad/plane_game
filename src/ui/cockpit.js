@@ -38,7 +38,7 @@ export class Cockpit {
     this.#glass(c, w, h, game, view);
     c.drawImage(this.back, 0, 0);
     // left dials
-    this.#needle(c, d.speed, f.speed / 450 * 5.6 - 2.8, r - 4); this.#needle(c, d.alt, f.pos.y / 1000 * Math.PI * 2, r - 4); this.#needle(c, d.alt, f.pos.y / 10000 * Math.PI * 2, r - 8, '#f2b632');
+    this.#needle(c, d.speed, f.speed / (f.spec.maxSpeed * 1.66) * 5.6 - 2.8, r - 4); this.#needle(c, d.alt, f.pos.y / 1000 * Math.PI * 2, r - 4); this.#needle(c, d.alt, f.pos.y / 10000 * Math.PI * 2, r - 8, '#f2b632');
     this.#needle(c, d.g, (f.g - 1) * 0.4, r - 4); this.#needle(c, d.climb, -Math.PI / 2 + Math.max(-2.4, Math.min(2.4, f.vel.y / 60)), r - 4);
     { const [x, y] = d.compass; for (const [i, l] of ['N', 'E', 'S', 'W'].entries()) { const a = i * Math.PI / 2 - f.heading; text(c, l, x + Math.sin(a) * (r - 7) - 2, y - Math.cos(a) * (r - 7) - 3, i ? '#cfc7e6' : '#ff6a5a'); } c.fillStyle = '#f2b632'; c.fillRect(x, y - 3, 1, 7); c.fillRect(x - 2, y, 5, 1); }
     { // attitude ball
@@ -49,9 +49,9 @@ export class Cockpit {
     // engine dials
     const sm = this.small, tm = view.shared.uTime.value, rev = -2.3 + (0.25 + f.throttle * 0.5 + f.boost * 0.25) * 4.4;
     this.#needle(c, [sm.x, sm.y1], rev + Math.sin(tm * 21) * 0.02, sm.s - 3); this.#needle(c, [sm.x + sm.dx, sm.y1], rev + Math.sin(tm * 23 + 1) * 0.02, sm.s - 3);
-    this.#needle(c, [sm.x, sm.y2], -2.3 + me.hp / 100 * 4.4, sm.s - 3, me.hp < 35 ? '#ff6a5a' : '#8df0a4'); this.#needle(c, [sm.x + sm.dx, sm.y2], -2.3 + f.boost * 4.4, sm.s - 3, '#f2b632');
+    this.#needle(c, [sm.x, sm.y2], -2.3 + me.hp / 100 * 4.4, sm.s - 3, me.hp < 35 ? '#ff6a5a' : '#8df0a4'); this.#needle(c, [sm.x + sm.dx, sm.y2], -2.3 + (game.ride?.fuel ?? 1) * 4.4, sm.s - 3, '#f2b632');
     // warning lights along the top edge
-    const blink = tm % 0.5 < 0.25, lamps = [['LOCK', me.lock === 1, '#8df0a4'], ['PULL', this.low, '#ff6a5a'], ['HULL', me.hp < 35, '#ff6a5a'], ['BURN', f.boost > 0.5, '#f2b632']];
+    const blink = tm % 0.5 < 0.25, lamps = [['LOCK', me.lock === 1, '#8df0a4'], ['PULL', this.low, '#ff6a5a'], ['FUEL', (game.ride?.fuel ?? 1) < 0.25, '#ff6a5a'], ['GEAR', f.gear > 0.5, '#8df0a4']];
     const L = 26, x0 = sm.x + sm.dx * 2 - sm.s; if (x0 + L + 4 < w - 44) lamps.forEach(([n, on, col], i) => { const y = top + 16 + i * 14; const lit = on && (col !== '#ff6a5a' || blink); c.fillStyle = '#151126'; c.fillRect(x0, y - 1, L + 3, 12); c.fillStyle = lit ? col : '#241f38'; c.fillRect(x0 + 1, y, L + 1, 10); text(c, n, x0 + 3, y + 2, lit ? '#151126' : '#5b5280'); });
     this.#scope(c, game, dt);
     // stick and throttle move with your hands
@@ -77,7 +77,7 @@ export class Cockpit {
     text(c, String(hd).padStart(3, '0'), cx, y0 + 4, G, 1, 0.5);
     c.restore();
     for (const [v, x, al] of [[Math.round(f.speed * 3.6), x0 + 5, 0], [Math.round(f.pos.y), x1 - 4, 1]]) { const t = String(v), W = 28, bx = al ? x - W : x; c.fillStyle = 'rgba(10,40,30,.55)'; c.fillRect(bx, cy - 6, W, 11); line(c, bx, cy - 6, bx + W, cy - 6, G); line(c, bx, cy + 5, bx + W, cy + 5, G); text(c, t, al ? bx + W - 2 : bx + 3, cy - 4, G, 1, al); }
-    text(c, `G ${f.g.toFixed(1)}`, x0 + 5, cy + 10, D); text(c, `MSL ${me.missiles}`, x1 - 4, cy + 10, D, 1, 1);
+    text(c, `G ${f.g.toFixed(1)}`, x0 + 5, cy + 10, D); if (game.armed) text(c, `MSL ${me.missiles}`, x1 - 4, cy + 10, D, 1, 1);
   }
 
   // Amber radar that paints the real land ahead of you

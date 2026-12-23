@@ -8,9 +8,22 @@ export const PAINT = {
   enemy: { top: 0x5c5672, side: 0x474160, belly: 0x322c49, dark: 0x1f1a30, accent: 0xf2b632, mark: 0xf2b632, glass: 0xb5532e, metal: 0x3d3650 },
 };
 
-class Builder {
-  constructor() { this.p = []; this.c = []; }
-  tri(a, b, c, col) { for (const v of [a, b, c]) { this.p.push(...v); this.c.push(col.r, col.g, col.b); } }
+export const rgb = (h, k = 1) => ({ r: (h >> 16) / 255 * k, g: ((h >> 8) & 255) / 255 * k, b: (h & 255) / 255 * k });
+export class Builder {
+  constructor() { this.p = []; this.c = []; this.at = null; }
+  // Everything after this is placed at x, y, z and turned to a heading.
+  move(x, y, z, heading = 0) { this.at = { x, y, z, c: Math.cos(heading), s: Math.sin(heading) }; return this; }
+  tri(a, b, c, col) { const m = this.at; for (const v of [a, b, c]) { m ? this.p.push(m.x + v[0] * m.c - v[2] * m.s, m.y + v[1], m.z + v[0] * m.s + v[2] * m.c) : this.p.push(...v); this.c.push(col.r, col.g, col.b); } }
+  // A box from its centre and half sizes. `cap` is the colour of the top.
+  box(x, y, z, w, h, d, col, cap = col, taper = 1) {
+    const B = [[-w, -d], [w, -d], [w, d], [-w, d]], lo = B.map(([i, j]) => [x + i, y - h, z + j]), hi = B.map(([i, j]) => [x + i * taper, y + h, z + j * taper]);
+    for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; this.quad(lo[j], lo[i], hi[i], hi[j], col); } this.quad(hi[3], hi[2], hi[1], hi[0], cap); this.quad(lo[0], lo[1], lo[2], lo[3], col);
+  }
+  // Upright cylinder or cone
+  post(x, y0, y1, z, r0, r1, col, sides = 8, cap = col) {
+    const P = (k, r, y) => { const a = k / sides * Math.PI * 2; return [x + Math.sin(a) * r, y, z + Math.cos(a) * r]; };
+    for (let k = 0; k < sides; k++) { this.quad(P(k, r0, y0), P(k + 1, r0, y0), P(k + 1, r1, y1), P(k, r1, y1), col); if (r1 > 0.02) this.tri([x, y1, z], P(k, r1, y1), P(k + 1, r1, y1), cap); }
+  }
   quad(a, b, c, d, col) { this.tri(a, b, c, col); this.tri(a, c, d, col); }
   // Skin stretched over a row of rounded cross-sections, nose to tail.
   loft(rings, sides, colour, cx = 0) {
@@ -92,24 +105,39 @@ function parts(paint) {
   return { body, fins: [fin(-1), fin(1)], flaps: [flap(-1), flap(1)] };
 }
 
+// A mesh in the game's paint style with a one-pixel outline.
+export function paintMesh(geo, shared, plain = true, outline = true) {
+  const m = materials(shared), o = new THREE.Mesh(geo, plain ? m.plain : m.skin); if (outline) { const e = new THREE.Mesh(geo, m.edge); o.add(e); o.edge = e; } return o;
+}
+
 const cache = new Map();
 let mats;
-function materials(shared) {
+export function materials(shared) {
   if (mats) return mats;
   const vary = 'varying vec3 vN,vC,vV,vO;';
-  mats = {
-    skin: new THREE.ShaderMaterial({ uniforms: shared, vertexShader: COMMON + vary + /* glsl */`
+  const skin = (plain) => new THREE.ShaderMaterial({ uniforms: shared, defines: plain ? { PLAIN: 1 } : {}, vertexShader: COMMON + vary + /* glsl */`
       attribute vec3 color;
       void main(){ vec4 w=modelMatrix*vec4(position,1.); vN=mat3(modelMatrix)*normal; vC=color; vO=position; vV=w.xyz-cameraPosition; gl_Position=projectionMatrix*viewMatrix*w; }`,
       fragmentShader: COMMON + vary + /* glsl */`
       void main(){ vec3 n=normalize(vN),V=normalize(vV); float d=length(vV);
         float l=dot(n,LIGHT)*.55+.52; l=floor(clamp(l,0.,.999)*5.+(bayer()-.5)*.35)/4.;
         vec3 c=vC*mix(vec3(.46,.38,.66),vec3(1.10,1.02,.93),clamp(l,0.,1.));
+        #ifdef PLAIN
+        c*=.96+.07*step(.55,vnoise(vO.xz*.8+vO.y*1.3))+.03*step(.6,vnoise(vO.zy*5.+vO.x*4.));
+        #else
         c*=.93+.12*vnoise(vO.xz*1.7);                                                      // worn paint
+        #endif
+        #ifndef PLAIN
         vec3 R=reflect(V,n); c+=vec3(1.,.72,.42)*step(.93,dot(R,SUN))*.55;               // sun flash on metal
+        #endif
         c+=vec3(.50,.28,.20)*pow(1.-max(dot(n,-V),0.),3.)*max(dot(V,SUN),0.);            // warm rim against the sunset
+        #ifndef PLAIN
         c*=1.-.16*step(.93,fract(vO.z*.42+.1))*step(d,140.);                               // panel lines
-        gl_FragColor=vec4(finish(mix(c,haze(V),clamp(d/9000.,0.,.6))),1.); }` }),
+        #endif
+        gl_FragColor=vec4(finish(mix(c,haze(V),clamp(d/9000.,0.,.6))),1.); }` });
+  mats = {
+    skin: skin(false), plain: skin(true),
+    glow: new THREE.ShaderMaterial({ uniforms: shared, vertexShader: 'attribute vec3 color; varying vec3 vC; void main(){ vC=color; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec3 vC; void main(){ gl_FragColor=vec4(vC,1.); }' }),
     edge: new THREE.ShaderMaterial({ uniforms: shared, side: THREE.BackSide, vertexShader: COMMON + /* glsl */`
       attribute vec3 soft; void main(){ vec4 w=modelMatrix*vec4(position,1.); float d=distance(w.xyz,cameraPosition);
         w.xyz+=normalize(mat3(modelMatrix)*soft)*d*uPx*.95; gl_Position=projectionMatrix*viewMatrix*w; }`,
@@ -145,22 +173,27 @@ export class JetModel extends THREE.Group {
     add(g.body, this);
     this.fins = g.fins.map((geo, i) => { const o = add(geo, this); o.position.set(i ? 2.1 : -2.1, -0.1, 6.9); return o; });
     this.flaps = g.flaps.map((geo, i) => { const o = add(geo, this); o.position.set(i ? 2.7 : -2.7, 0.04, 4.2); return o; });
+    const w = new Builder(), tyre = rgb(0x2a2438), leg = rgb(0xb9b3cc);
+    for (const [x, z] of [[0, -5.4], [-1.9, 1.6], [1.9, 1.6]]) { w.box(x, -1.05, z, 0.09, 0.5, 0.09, leg); w.box(x, -1.45, z, 0.16, 0.3, 0.32, tyre); }
+    this.gear = add(w.geometry(), this); this.gear.visible = false;
     this.flames = [-1, 1].map((s) => {
       const mat = m.flame.clone(); mat.uniforms.uTime = shared.uTime; mat.uniforms.uPx = shared.uPx; mat.uniforms.uSeed.value = s * 2;
       const o = new THREE.Mesh(flameShape, mat); o.position.set(s * 1.32, -0.12, 8.2); o.frustumCulled = false; this.add(o); return o;
     });
   }
   // Where the shadow falls: slide down the light until it meets the land.
-  dropShadow(world) {
+  dropShadow(world, flight) {
     if (!this.shade) { const mat = mats.shadow.clone(); mat.uniforms.uTime = this.flames[0].material.uniforms.uTime; mat.uniforms.uPx = this.flames[0].material.uniforms.uPx; this.shade = new THREE.Mesh(this.children[0].geometry, mat); this.shade.frustumCulled = false; this.add(this.shade); }
     const p = this.position; let g = world.surface(p.x, p.z);
     for (let i = 0; i < 4; i++) { const t = Math.max(0, p.y - g) / LIGHT[1], x = p.x - LIGHT[0] * t, z = p.z - LIGHT[2] * t; g = world.surface(x, z) + (world.forestAt(x, z) > 0.45 ? 24 : 1.2); }
-    this.shade.material.uniforms.uGround.value = g; this.shade.visible = p.y - g < 700;
+    this.shade.material.uniforms.uGround.value = g; this.shade.visible = p.y - g < 700 && (!flight || !flight.landed);
   }
   pose(flight) {
     const { x, y } = flight.stick;
     this.fins[0].rotation.x = y * 0.4 + x * 0.22; this.fins[1].rotation.x = y * 0.4 - x * 0.22;
     this.flaps[0].rotation.x = x * 0.45 + flight.brake * 0.6; this.flaps[1].rotation.x = -x * 0.45 + flight.brake * 0.6;
-    for (const f of this.flames) { f.material.uniforms.uBurn.value = Math.min(1, flight.throttle * 0.42 + flight.boost); f.visible = flight.brake < 0.7; }
+    this.gear.visible = flight.gear > 0.05; this.gear.position.y = (1 - flight.gear) * 1.3;
+    const lit = !flight.dead && !(flight.landed && flight.throttle < 0.05 && flight.boost < 0.05);
+    for (const f of this.flames) { f.material.uniforms.uBurn.value = Math.min(1, flight.throttle * 0.42 + flight.boost); f.visible = lit && flight.brake < 0.7; }
   }
 }

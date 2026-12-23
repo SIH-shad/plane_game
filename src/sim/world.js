@@ -2,24 +2,15 @@
 // No graphics code here, so a multiplayer server can load this same file and
 // agree with every player about where the ground is.
 
-export const N = 1024;          // samples per side
-export const CELL = 16;         // metres between samples
-export const SIZE = N * CELL;   // 16.4 km, then it wraps around
+import { rng, smooth, mix, hash, vnoise } from './noise.js';
+import { N, CELL, SIZE, TREE } from './grid.js';
+import { plan, RN } from './places.js';
+export { N, CELL, SIZE, TREE };
 
 // Direction TO the sun you see in the sky, and to the light that paints the land.
 const norm = (v) => { const l = Math.hypot(...v); return v.map((c) => c / l); };
 export const SUN = norm([-0.42, 0.155, -0.9]);
 export const LIGHT = norm([-0.88, 0.62, -0.28]);
-
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 // Gradient noise that tiles after P cells. u and v run 0..1 across the world.
 function layer(P, rand) {
@@ -46,16 +37,15 @@ function layer(P, rand) {
   };
 }
 
-const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const mix = (a, b, t) => a + (b - a) * t;
-
 export class World {
   constructor(seed = 7) {
     this.seed = seed;
     this.h = new Float32Array(N * N);       // ground height in metres, sea level is 0
     this.forest = new Float32Array(N * N);  // 0 meadow .. 1 thick forest
     this.lit = new Float32Array(N * N);     // 0 in a mountain's shadow .. 1 in the light
-    this.#raise();
+    const plant = this.#raise();
+    this.places = plan(this);  // airports, towns and roads reshape the ground
+    this.#grow(plant);
     this.#shade();
     this.spawn = this.#findSpawn();
   }
@@ -89,10 +79,17 @@ export class World {
       }
       const k = j * N + i;
       this.h[k] = h;
-      const f = F1(u, v) * 0.8 + F2(u, v) * 0.5 + 0.3;
-      this.forest[k] = smooth(0.0, 0.22, f) * smooth(2.5, 7, h) * (1 - smooth(190, 270, h));
     }
-    // Trees thin out on cliffs.
+    return (u0, v0) => { const u = u0 + W1(u0, v0) * 0.035, v = v0 + W2(u0, v0) * 0.035; return F1(u, v) * 0.8 + F2(u, v) * 0.5 + 0.3; };
+  }
+
+  // Forest everywhere that is not too high, too steep, or built on.
+  #grow(plant) {
+    const { near, bases, towns } = this.places;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = j * N + i, h = this.h[k]; this.forest[k] = smooth(0, 0.22, plant(i / N, j / N)) * smooth(2.5, 7, h) * (1 - smooth(190, 270, h)) * smooth(17, 34, near[k]); }
+    const clear = (p, R0, R1) => { for (let z = p.z - R1; z <= p.z + R1; z += CELL) for (let x = p.x - R1; x <= p.x + R1; x += CELL) { const i = Math.round(x / CELL), j = Math.round(z / CELL); this.forest[(j & (N - 1)) * N + (i & (N - 1))] *= smooth(R0, R1, Math.hypot(i * CELL - p.x, j * CELL - p.z)); } };
+    for (const t of towns) clear(t, 165, 230);
+    for (const b of bases) for (let u = -560; u <= 560; u += 140) clear({ x: b.x + Math.sin(b.heading) * u, z: b.z - Math.cos(b.heading) * u }, 200, 260);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const k = j * N + i;
       const dx = this.h[j * N + ((i + 1) & (N - 1))] - this.h[k];
@@ -136,6 +133,31 @@ export class World {
   }
 
   forestAt(x, z) { return this.forest[(Math.round(z / CELL) & (N - 1)) * N + (Math.round(x / CELL) & (N - 1))]; }
+
+  // The land exactly as it is drawn: two flat triangles per square. Feet and wheels use this.
+  // With `wet`, returns the sea bed instead of stopping at the surface.
+  ground(x, z, wet = false) {
+    const gx = x / CELL, gz = z / CELL, xf = Math.floor(gx), zf = Math.floor(gz), fx = gx - xf, fz = gz - zf, m = N - 1, h = this.h;
+    const i0 = xf & m, i1 = (xf + 1) & m, j0 = (zf & m) * N, j1 = ((zf + 1) & m) * N, f = wet ? (v) => v : (v) => (v > 0 ? v : 0);
+    const b = f(h[j0 + i1]), c = f(h[j1 + i0]);
+    if (fx + fz < 1) { const a = f(h[j0 + i0]); return a + (b - a) * fx + (c - a) * fz; }
+    const d = f(h[j1 + i1]); return d + (c - d) * (1 - fx) + (b - d) * (1 - fz);
+  }
+  steep(x, z) { return Math.hypot(this.height(x + 6, z) - this.height(x - 6, z), this.height(x, z + 6) - this.height(x, z - 6)) / 12; }
+  // Metres from the middle of the nearest road (16 means "16 or more").
+  roadGap(x, z) { const c = SIZE / RN; return 16 * (1 - this.places.pic[(Math.round(z / c) & (RN - 1)) * RN + (Math.round(x / c) & (RN - 1))] / 255); }
+
+  // Tree trunks around a point, matching the ones on screen.
+  trees(x, z, reach, fn) {
+    const a = Math.floor((x - reach) / TREE), b = Math.floor((x + reach) / TREE), c = Math.floor((z - reach) / TREE), d = Math.floor((z + reach) / TREE);
+    for (let j = c - 1; j <= d + 1; j++) for (let i = a - 1; i <= b + 1; i++) {
+      const tx = (i + 0.5 + (hash(i, j) - 0.5) * 0.7) * TREE, tz = (j + 0.5 + (hash(i + 911, j + 357) - 0.5) * 0.7) * TREE;
+      if (Math.abs(tx - x) > reach || Math.abs(tz - z) > reach) continue;
+      const gx = tx / CELL, gz = tz / CELL, xf = Math.floor(gx), zf = Math.floor(gz), u = gx - xf, v = gz - zf, m = N - 1, F = this.forest;
+      const f = mix(mix(F[(zf & m) * N + (xf & m)], F[(zf & m) * N + ((xf + 1) & m)], u), mix(F[((zf + 1) & m) * N + (xf & m)], F[((zf + 1) & m) * N + ((xf + 1) & m)], u), v);
+      if (f + (vnoise(tx / 26, tz / 26) - 0.5) * 0.35 >= 0.45) fn(tx, tz, 0.55 + 0.5 * hash(i + 77, j + 77));
+    }
+  }
 
   // What you would crash into: land or the sea.
   surface(x, z) { return Math.max(0, this.height(x, z)); }

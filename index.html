@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <title>Plane Game</title>
-<meta name="claude:search" content="A pixel-art jet combat game in the browser. Fly over autumn islands at sunset, dogfight enemy jets with guns and missiles, and switch between chase, cockpit and top-down cameras. An arcade flight simulator in the spirit of 16-bit air combat games.">
+<meta name="claude:search" content="A pixel-art open-world game in the browser. Walk, swim, drive cars, sail speedboats and a ship, and fly jets or a mini plane between airports on autumn islands at sunset. It has roads, towns, ports, fuel stations, a full map and jet dogfights. An arcade sandbox and flight simulator.">
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <style>
 html,body{margin:0;height:100%;background:#1b1530;overflow:hidden}
 #stage{position:fixed;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 canvas{position:absolute;left:0;top:0;image-rendering:pixelated;outline:none}
-#hud{cursor:none;touch-action:none}
+#hud{touch-action:none}
 #loading{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:#ffcb52;font:700 18px/1.5 ui-monospace,Consolas,monospace}
 </style>
 </head>
@@ -18,7 +18,7 @@ canvas{position:absolute;left:0;top:0;image-rendering:pixelated;outline:none}
 <div id="stage">
   <canvas id="scene"></canvas>
   <canvas id="hud" tabindex="0" aria-label="Plane Game"></canvas>
-  <div id="loading">Building the islands...</div>
+  <div id="loading">Building the world...</div>
 </div>
 <!--bundle-->
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>

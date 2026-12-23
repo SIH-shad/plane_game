@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Flight, emptyInput } from '../src/sim/flight.js';
 import { World, SIZE } from '../src/sim/world.js';
+import { rng } from '../src/sim/noise.js';
 import { Game } from '../src/sim/game.js';
 
 const fly = (f, input, sec, dt = 1 / 120, w) => { for (let t = 0; t < sec; t += dt) f.step(dt, { ...emptyInput(), ...input }, w); };
@@ -37,14 +38,14 @@ test('easy mode saves a careless pilot from the ground', () => {
   assert.ok(saved >= 38, `saved ${saved} of 40 pilots diving blindly into mountains`);
 });
 test('ten minutes of dogfighting stays sane', () => {
-  const g = new Game(world); g.startFight(); let kills = 0, crashes = 0, hits = 0;
+  const real = Math.random; Math.random = rng(4); const g = new Game(world); g.dogfight(); g.player.input.throttle = 0.6; let kills = 0, crashes = 0, hits = 0;
   for (let i = 0; i < 60 * 600; i++) {
-    const p = g.player, t = p.target, f = p.flight;
+    const p = g.player, t = p.target, f = p.flight; if (g.ride) g.ride.fuel = 1;
     if (t) { const v = t.flight.pos.clone().sub(f.pos); const h = Math.atan2(v.x, -v.z) - f.heading; p.input.x = Math.max(-1, Math.min(1, Math.atan2(Math.sin(h), Math.cos(h)) * 2)); p.input.y = Math.max(-1, Math.min(1, (Math.atan2(v.y, Math.hypot(v.x, v.z)) - f.pitch) * 2)); p.input.missile = p.lock === 1 && i % 90 === 0; p.input.gun = v.length() < 900; } else { p.input.x = 0.7; p.input.gun = p.input.missile = false; }
     g.update(1 / 60);
     for (const e of g.events) { if (e.type === 'kill') { if (e.pilot.bot && !e.by) crashes++; else if (e.pilot.bot) kills++; } if (e.type === 'hit' && !e.pilot.bot) hits++; }
     g.events.length = 0; assert.ok(Number.isFinite(f.pos.x + f.pos.y + f.speed));
   }
-  console.log({ kills, enemyCrashes: crashes, hitsOnYou: hits, yourDeaths: g.player.deaths });
+  Math.random = real; console.log({ kills, enemyCrashes: crashes, hitsOnYou: hits, yourDeaths: g.player.deaths });
   assert.ok(kills > 3); assert.ok(crashes <= kills * 0.2);
 });

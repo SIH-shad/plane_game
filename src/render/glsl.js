@@ -1,5 +1,6 @@
 // Shared shader code: noise, colours and the pixel-art finish.
-import { SUN, LIGHT, SIZE, CELL, N } from '../sim/world.js';
+import { SUN, LIGHT, SIZE, CELL, N, TREE } from '../sim/world.js';
+import { RN, RUNWAY } from '../sim/places.js';
 const v3 = (a) => `vec3(${a.map((x) => x.toFixed(5)).join(',')})`;
 
 export const COMMON = /* glsl */`
@@ -38,7 +39,12 @@ vec3 fog(vec3 c, vec3 d, float dist){ float f=1.-exp(-pow(dist/5600.,1.7)); retu
 export const LAND = /* glsl */`
 uniform sampler2D uHM;   // r height, g forest, b light
 vec4 land(vec2 xz){ return texture2D(uHM,(xz/${CELL}.+.5)/${N}.); }
-const float TREE=27.;    // one tree per square this many metres wide
+const float TREE=${TREE.toFixed(1)}, SIZE=${SIZE}.;
+uniform sampler2D uRoad; uniform vec4 uBase[NB];   // airports: x, z, sin and cos of heading
+float roadGap(vec2 xz){ return (1.-texture2D(uRoad,xz/SIZE+.5/${RN}.).r)*16.; }
+// Position in the nearest airport's own axes: along the runway, across it
+vec2 field(vec2 xz){ vec2 o=vec2(9e4); for(int i=0;i<NB;i++){ vec2 d=xz-uBase[i].xy; d-=SIZE*floor(d/SIZE+.5); vec2 q=vec2(d.x*uBase[i].z-d.y*uBase[i].w,d.x*uBase[i].w+d.y*uBase[i].z); if(dot(q,q)<dot(o,o)) o=q; } return o; }
+const float RV=${RUNWAY.v.toFixed(1)}, RL=${RUNWAY.half.toFixed(1)}, RW=${RUNWAY.wide.toFixed(1)};
 // Autumn: which colour family grows here. 0 green, 1 gold, 2 orange, 3 crimson.
 float zone(vec2 xz){ return fbm(xz/640.)*5.4-1.35; }
 vec3 leaf(float family, float tone){

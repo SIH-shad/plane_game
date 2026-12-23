@@ -1,9 +1,9 @@
 {
   "name": "plane_game",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Pixel-art jet game in the browser. Online multiplayer is the end goal.",
+  "description": "Pixel-art open-world game in the browser: walk, drive, sail and fly. Online multiplayer is the end goal.",
   "scripts": {
     "start": "node tools/serve.mjs",
     "build": "node tools/build.mjs",
