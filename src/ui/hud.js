@@ -1,5 +1,5 @@
 // Everything drawn on top of the 3D picture: scores, targets, map, menu, touch buttons.
-import { text, textWidth, line, ring, disc } from './font.js';
+import { text, textWidth, line, ring, disc, panel } from './font.js';
 import { Cockpit } from './cockpit.js';
 import { RULES } from '../sim/game.js';
 import { Chart } from './map.js';
@@ -15,7 +15,8 @@ export class Hud {
     this.cv = canvas; this.c = canvas.getContext('2d'); this.world = world; this.cockpit = new Cockpit(world); this.feed = []; this.zones = []; this.hitMark = 0; this.hurt = 0;
     this.chart = new Chart(world); this.desk = new Desk(this.chart); this.fade = 0; this.report = null; this.banner = { t: 0, s: '' };
   }
-  resize(w, h) { this.w = this.cv.width = w; this.h = this.cv.height = h; this.c.imageSmoothingEnabled = false; }
+  // w, h: size in layout units. k: real pixels in one unit
+  resize(w, h, k = 1, W = w, H = h) { this.w = w; this.h = h; this.cv.width = W; this.cv.height = H; this.c.setTransform(k, 0, 0, k, 0, 0); this.c.imageSmoothingQuality = 'high'; this.cockpit.sharp = k; }
 
   events(list, me) {
     for (const e of list) {
@@ -129,7 +130,7 @@ export class Hud {
     if (game.filling) return [`FILLING UP  ${Math.round(v.fuel * 100)}%`, GREEN];
     if (v.fuel <= 0) return [v.spec.plane && game.airborne ? key('L', 'NO FUEL. GLIDE DOWN AND LAND') : v.spec.plane ? 'NO FUEL. FIND ANOTHER PLANE' : key('E', 'NO FUEL. GET OUT AND WALK'), RED];
     const far = v.fuel < 0.25 ? game.nearestFuel() : null;
-    if (v.kind === 'heli') { const f = v.flight, up = f.pos.y - this.world.surface(f.pos.x, f.pos.z); if (f.landed) return s.race ? null : [input.touch ? 'HOLD UP TO TAKE OFF' : 'SPACE   HOLD TO TAKE OFF      E   GET OUT']; if (far) return [`LOW FUEL. ${far.at.name} ${kmh(far.d)}`, RED]; if (up < 45 && f.speed < 16 && s.flown > 6 && this.world.height(f.pos.x, f.pos.z) > 0) return [key('X', input.touch ? 'HOLD DOWN TO LAND' : 'HOLD TO LAND')]; return null; }
+    if (v.kind === 'heli') { const f = v.flight, up = f.pos.y - this.world.surface(f.pos.x, f.pos.z); if (f.landed) return s.race ? null : [input.touch ? 'HOLD UP TO TAKE OFF' : 'SPACE   HOLD TO TAKE OFF      E   GET OUT']; if (far) return [`LOW FUEL. ${far.at.name} ${kmh(far.d)}`, RED]; if (f.noLand) return ['TOO STEEP TO LAND HERE', GOLD]; const F = s.game.solids.floor(f.pos.x, f.pos.y, f.pos.z), roof = F > this.world.ground(f.pos.x, f.pos.z) + 2; if (f.pos.y - F < 45 && f.speed < 16 && s.flown > 6 && F > 0.6) return [input.touch ? `HOLD DOWN TO LAND${roof ? ' ON THE ROOF' : ''}` : key('X', `HOLD TO LAND${roof ? ' ON THE ROOF' : ''}`)]; return null; }
     if (v.spec.plane) { const f = v.flight;
       if (f.landed && s.race) return null; if (f.landed) return f.speed < 3 ? [key('W', input.touch ? 'PUSH UP TO TAKE OFF' : 'HOLD TO TAKE OFF      E   GET OUT')] : f.speed > f.spec.lift * 0.9 ? [key('W', 'PULL UP'), GOLD] : null;
       if (far) return [`LOW FUEL. ${far.at.name} ${kmh(far.d)}`, RED]; if (f.gearDown && s.autoGear) return [f.pos.y - this.world.surface(f.pos.x, f.pos.z) > 45 ? 'AIM FOR THE RUNWAY AND LET IT SINK' : 'HANDS OFF, IT WILL SETTLE', GREEN];
@@ -194,7 +195,7 @@ export class Hud {
     else if (!input.touch && fly && game.armed) { const bx = w - 9; for (let i = 0; i < RULES.missileMax; i++) { const X = bx - i * 7 - 3, Y = h - 22, on = i < me.missiles; c.fillStyle = INK; c.fillRect(X - 2, Y - 2, 6, 17); c.fillStyle = on ? W : '#5b5280'; c.fillRect(X, Y, 2, 12); c.fillStyle = on ? RED : '#5b5280'; c.fillRect(X, Y, 2, 3); c.fillRect(X - 1, Y + 10, 4, 2); } text(c, 'MISSILES', bx, h - 34, DIM, 1, 1, INK); }
   }
 
-  #button(id, x, y, W2, H2, label, hot) { const { c } = this; x = Math.round(x); y = Math.round(y); c.fillStyle = INK; c.fillRect(x - 1, y - 1, W2 + 2, H2 + 2); c.fillStyle = hot ? '#d8323a' : '#3a3357'; c.fillRect(x, y, W2, H2); c.fillStyle = hot ? '#ff8a7a' : '#6b6192'; c.fillRect(x, y, W2, 1); text(c, label, x + W2 / 2, y + H2 / 2 - 3, W, 1, 0.5); this.zones.push({ id, x, y, w: W2, h: H2 }); }
+  #button(id, x, y, W2, H2, label, hot) { const { c } = this; x = Math.round(x); y = Math.round(y); panel(c, x - 0.6, y - 0.6, W2 + 1.2, H2 + 1.2, 'rgba(20,14,34,.75)', 4); panel(c, x, y, W2, H2, hot ? '#d8323a' : 'rgba(62,55,92,.94)', 3.5); c.fillStyle = 'rgba(255,255,255,.09)'; c.fillRect(x + 3, y + 0.5, W2 - 6, 0.7); text(c, label, x + W2 / 2, y + H2 / 2 - 3, W, 1, 0.5); this.zones.push({ id, x, y, w: W2, h: H2 }); }
 
   #title(s) {
     const { c, w, h } = this, big = w > 400 ? 6 : 4, y = h * 0.13;
@@ -210,7 +211,7 @@ export class Hud {
 
   #menu(s) {
     const { c, w, h } = this, o = s.options, g = s.game; c.fillStyle = 'rgba(27,21,48,.72)'; c.fillRect(0, 0, w, h);
-    const on = !!g.net, rows = [['resume', 'KEEP GOING', 1], ['openmap', 'MAP'], ...(on ? [['players', 'PLAYERS'], ['race', s.way ? 'RACE TO MY MARKER' : 'START A RACE'], ['invite', s.copied ? 'LINK COPIED' : 'COPY THE LINK FOR FRIENDS']] : []), ...(g.mode === 'explore' && !on ? [['hunted', `ENEMY JETS  ${g.hunted ? 'ON' : 'OFF'}`]] : []), ['rescue', 'GO TO THE NEAREST AIRPORT'], ['style', `FLYING  ${o.easy ? 'EASY' : 'PRO (FULL LOOPS AND ROLLS)'}`], ['invert', `UP MEANS  ${o.invert ? 'NOSE DOWN' : 'NOSE UP'}`], ['pixels', `PIXEL SIZE  ${o.pixels ? o.pixels : 'AUTO'}`], ['sound', `SOUND  ${o.sound ? 'ON' : 'OFF'}`], ...(on ? [['quit', 'LEAVE THE ONLINE WORLD']] : [])];
+    const on = !!g.net, rows = [['resume', 'KEEP GOING', 1], ['openmap', 'MAP'], ...(on ? [['players', 'PLAYERS'], ['race', s.way ? 'RACE TO MY MARKER' : 'START A RACE'], ['invite', s.copied ? 'LINK COPIED' : 'COPY THE LINK FOR FRIENDS']] : []), ...(g.mode === 'explore' && !on ? [['hunted', `ENEMY JETS  ${g.hunted ? 'ON' : 'OFF'}`]] : []), ['rescue', 'GO TO THE NEAREST AIRPORT'], ['style', `FLYING  ${o.easy ? 'EASY' : 'PRO (FULL LOOPS AND ROLLS)'}`], ['invert', `UP MEANS  ${o.invert ? 'NOSE DOWN' : 'NOSE UP'}`], ['quality', `PICTURE QUALITY  ${['AUTO', 'HIGH', 'MEDIUM', 'LOW', 'LOWEST'][o.quality] || 'AUTO'}`], ['sound', `SOUND  ${o.sound ? 'ON' : 'OFF'}`], ...(on ? [['quit', 'LEAVE THE ONLINE WORLD']] : [])];
     const gapY = Math.min(23, (h - 50) / rows.length), y = Math.round((h - rows.length * gapY) / 2 + 12); text(c, on ? 'MENU' : 'PAUSED', w / 2, y - 22, W, 2, 0.5, INK); rows.forEach(([id, l, hot], i) => this.#button(id, w / 2 - 108, y + i * gapY, 216, gapY - 4, l, hot));
   }
 

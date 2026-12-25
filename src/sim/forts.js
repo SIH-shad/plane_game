@@ -17,12 +17,12 @@ export function planForts(world, { bases, towns, ports, near, around, H, route, 
   const r = rng(world.seed * 101 + 3), forts = [], targets = [], h = world.h, dist = (o, x, z) => Math.hypot(gap(o.x - x), gap(o.z - z)), far = (L, x, z, d) => L.every((o) => dist(o, x, z) > d);
   for (let n = 0; n < 4; n++) {
     let best = -1e9, pick = null, way = null; const tried = [];
-    for (let t = 0; t < 2200; t++) { const x = r() * SIZE, z = r() * SIZE, y = H(x, z), heading = r() * 6.2832; if (y < 14 || y > 120 || !far(forts, x, z, 4200) || !far(bases, x, z, 1700) || !far(towns, x, z, 900) || near[(Math.round(z / 16) & 1023) * 1024 + (Math.round(x / 16) & 1023)] < 160) continue; let s = 0; for (let a = 0; a < 10; a++) for (const d of [30, 60]) { const q = H(x + Math.sin(a * 0.628) * d, z + Math.cos(a * 0.628) * d); s -= Math.abs(q - y) + (q < 4 ? 30 : 0); } if (s > best - 60) tried.push({ x, z, y, heading, s }); best = Math.max(best, s); }
+    for (let t = 0; t < 2200; t++) { const x = r() * SIZE, z = r() * SIZE, y = H(x, z), heading = r() * 6.2832; if (y < 24 || y > 175 || world.plant(x / SIZE, z / SIZE) < 0.12 || !far(forts, x, z, 4200) || !far(bases, x, z, 1700) || !far(towns, x, z, 900) || near[(Math.round(z / 16) & 1023) * 1024 + (Math.round(x / 16) & 1023)] < 160) continue; let s = 0; for (let a = 0; a < 10; a++) for (const d of [30, 60]) { const q = H(x + Math.sin(a * 0.628) * d, z + Math.cos(a * 0.628) * d); s -= Math.abs(q - y) + (q < 4 ? 30 : 0); } let hills = 0; for (let a = 0; a < 8; a++) hills += Math.min(120, Math.max(0, H(x + Math.sin(a * 0.785) * 620, z + Math.cos(a * 0.785) * 620) - y)); s += hills * 0.30 + Math.min(110, y) * 0.5; /* high up, with hills around */ if (s > best - 60) tried.push({ x, z, y, heading, s }); best = Math.max(best, s); }
     tried.sort((a, b) => b.s - a.s);
     for (const f of tried.slice(0, 6)) { const to = [...nodes].sort((a, b) => dist(a, f.x, f.z) - dist(b, f.x, f.z)).slice(0, 2); for (const o of to) { const e = at(f, 0, 44), q = route(o, e); if (q) { f.heading = f.heading; pick = f; way = [q, o.y]; break; } } if (pick) break; }
     if (!pick) pick = tried[0]; if (!pick) break;
     const f = pick; f.kind = 'fort'; f.r = 75; f.id = n; f.floor = f.y - DEPTH; forts.push(f);
-    const flat = () => around(f.x, f.z, 130, (i, x, z) => { const d = Math.hypot(x - f.x, z - f.z); h[i] = mix(h[i], f.y, 1 - smooth(52, 120, d)); near[i] = Math.min(near[i], Math.max(0, d - 44)); });
+    const flat = () => around(f.x, f.z, 130, (i, x, z) => { const d = Math.hypot(x - f.x, z - f.z); h[i] = mix(h[i], f.y, 1 - smooth(52, 120, d)); near[i] = Math.min(near[i], Math.max(0, d - 34)); });
     flat(); if (way) { lay(way[0], 4, way[1], f.y); } flat(); f.name = `${['SHAPLA', 'DOYEL', 'BAGH', 'ILISH'][n]} MISSILE BASE`;
   }
   // Practice targets: rafts at sea and huts on lonely hills

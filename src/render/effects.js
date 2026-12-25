@@ -1,6 +1,6 @@
 // Things that come and go: wing trails, bullets, smoke, fire, sparks.
 import * as THREE from 'three';
-import { COMMON } from './glsl.js';
+import { COMMON, VERT } from './glsl.js';
 
 // Thin ribbons that always face the camera. Rebuilt every frame.
 export class Ribbons {
@@ -11,11 +11,11 @@ export class Ribbons {
     const g = this.geo = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('tint', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
-    g.setIndex(new THREE.BufferAttribute(idx, 1));
-    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: shared, side: THREE.DoubleSide,
-      vertexShader: `attribute vec4 tint; varying vec4 vC; void main(){ vC=tint; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
-      fragmentShader: COMMON + `varying vec4 vC; void main(){ if(vC.a<bayer()) discard; gl_FragColor=vec4(vC.rgb,1.); }` }));
-    m.frustumCulled = false; scene.add(m);
+    g.setIndex(new THREE.BufferAttribute(idx, 1)); g.setAttribute('side', new THREE.BufferAttribute(Float32Array.from({ length: max * 4 }, (_, i) => (i & 1 ? -1 : 1)), 1));
+    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: shared, side: THREE.DoubleSide, transparent: true, depthWrite: false,
+      vertexShader: `attribute vec4 tint; attribute float side; varying float vS; varying vec4 vC; varying vec3 vW; void main(){ vW=position; vC=tint; vS=side; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
+      fragmentShader: COMMON + `varying float vS; varying vec4 vC; varying vec3 vW; void main(){ float e=1.-abs(vS); if(vC.a>.985){ gl_FragColor=vec4(vC.rgb*2.2,smoothstep(0.,.5,e)); return; } vec3 l=vC.rgb*(vec3(.62,.56,.66)+SUNLIGHT*.30); gl_FragColor=vec4(l,clamp(vC.a,0.,1.)*smoothstep(0.,.75,e)*mix(.55,1.25,smoothstep(.75,.2,tn(vW.xz/4.7).b))*.85); }` }));
+    m.frustumCulled = false; m.renderOrder = 6; scene.add(m);
     this.a = new THREE.Vector3(); this.b = new THREE.Vector3(); this.s = new THREE.Vector3();
   }
   begin(camera, px) { this.n = 0; this.cam = camera.position; this.px = px; }
@@ -55,7 +55,7 @@ export class Trail {
     for (let i = 0; i < P.length; i++) {
       const a = P[i], b = P[i + 1], fa = a.a * (1 - (this.t - a.t) / this.life);
       const fb = b ? b.a * (1 - (this.t - b.t) / this.life) : a.a;
-      const L = this.look, end = b ? b.p : at; if ((fa > 0.03 || fb > 0.03) && end) (L.flat ? rib.flat : rib.piece).call(rib, a.p, end, L.w + L.grow * (this.t - a.t), L.w + (b ? L.grow * (this.t - b.t) : 0), ...L.c, fa, fb);
+      const L = this.look, end = b ? b.p : at; if ((fa > 0.03 || fb > 0.03) && end) (L.flat ? rib.flat : rib.piece).call(rib, a.p, end, L.w + L.grow * (this.t - a.t), L.w + (b ? L.grow * (this.t - b.t) : 0), ...L.c, Math.min(0.92, fa), Math.min(0.92, fb));
     }
   }
 }
@@ -69,21 +69,22 @@ export class Puffs {
     this.A = new Float32Array(max * 4); this.B = new Float32Array(max * 4);
     g.setAttribute('at', new THREE.InstancedBufferAttribute(this.A, 4).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('info', new THREE.InstancedBufferAttribute(this.B, 4).setUsage(THREE.DynamicDrawUsage));
-    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: shared, vertexShader: COMMON + /* glsl */`
-      attribute vec4 at,info; varying vec2 vP; varying vec4 vI; varying vec3 vR,vU,vB;
+    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: shared, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, vertexShader: VERT + /* glsl */`
+      attribute vec4 at,info; varying vec3 vV; varying vec2 vP; varying vec4 vI; varying vec3 vR,vU,vB;
       void main(){ vI=info; vP=position.xy; vB=normalize(cameraPosition-at.xyz); vR=normalize(cross(vec3(0,1,0),vB)); vU=cross(vB,vR);
         float s=max(at.w,distance(at.xyz,cameraPosition)*uPx*.8);
-        gl_Position=projectionMatrix*viewMatrix*vec4(at.xyz+(vR*position.x+vU*position.y)*s,1.); }`,
+        vec3 w=at.xyz+(vR*position.x+vU*position.y)*s*1.25; vV=w-cameraPosition; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`,
       fragmentShader: COMMON + /* glsl */`
-      varying vec2 vP; varying vec4 vI; varying vec3 vR,vU,vB;  // kind, age 0..1, seed, darkness
-      void main(){ float k=vI.x,a=vI.y; vec3 c;
-        if(k>1.5&&k<2.5){ if(a>bayer()+.3) discard; gl_FragColor=vec4(a<.5?vec3(1.,1.,.8):vec3(1.,.7,.25),1.); return; }
-        float n=vnoise(vP*2.6+vI.z), f=vnoise(vP*6.+vI.z*3.); float r=length(vP)+(n-.5)*.6+(f-.5)*.2; if(r>.9) discard;
-        vec3 N=normalize(vR*vP.x+vU*vP.y+vB*.6); float t=floor(clamp(dot(N,LIGHT)*.5+.5+(f-.5)*.2,0.,.99)*4.)/3.;
-        if(k<.5){ if(1.-a<bayer()) discard; c=mix(mix(vec3(.62,.52,.74),vec3(1.,.95,.92),t),mix(vec3(.17,.12,.23),vec3(.45,.35,.44),t),vI.w); }
-        else if(k<1.5){ float h=a*1.25+r*.55+(f-.5)*.4; if(h>1.28) discard; c=h<.35?vec3(1.,1.,.86):h<.58?vec3(1.,.87,.40):h<.82?vec3(.98,.55,.16):h<1.02?vec3(.70,.21,.17):vec3(.28,.14,.24); }
-        else { if(1.-a<bayer()) discard; c=mix(vec3(.62,.80,.88),vec3(1.),t); }
-        gl_FragColor=vec4(finish(c),1.); }` }));
+      varying vec2 vP; varying vec4 vI; varying vec3 vR,vU,vB,vV;  // kind, age 0..1, seed, darkness
+      void main(){ float k=vI.x,a=vI.y,d=length(vV); vec3 V=vV/d; vec2 p=vP*1.25; float close=smoothstep(.3,2.5,d);
+        if(k>1.5&&k<2.5){ float r=dot(p,p), g=exp(-r*7.)*(1.-a*a); gl_FragColor=vec4(mix(vec3(1.,.42,.10),vec3(1.,.86,.55),g)*g*3.4,0.); return; }
+        vec2 o=vec2(vI.z*.137,vI.z*.311); float n=tn(p*.09+o+a*.03).r, f=tn(p*.27+o*1.7-a*.05).g; float r=length(p)+(n-.5)*.75+(f-.5)*.38;
+        vec2 q=p*.95-(vec2(n,f)-.5)*1.1; vec3 N=normalize(vR*q.x+vU*q.y+vB*sqrt(max(.10,1.-dot(q,q)))); float s=max(dot(V,SUN),0.);
+        if(k<.5){ float A=smoothstep(1.02,.25,r)*pow(1.-a,1.15)*mix(.62,.86,vI.w)*close; vec3 al=mix(vec3(.82,.79,.80),vec3(.115,.10,.11),vI.w); vec3 c=al*(skylight(N)*.95+SUNLIGHT*(max(dot(N,LIGHT),0.)*.62+.10)); c+=al*SUNLIGHT*pow(s,6.)*(1.-A)*.9; gl_FragColor=vec4(fog(c,V,d)*A,A); }
+        else if(k<1.5){ float h=a*1.15+r*.62+(f-.5)*.5; float A=smoothstep(1.05,.55,r)*smoothstep(1.,.75,a); vec3 c=mix(vec3(3.4,2.5,1.3),vec3(2.6,1.05,.22),smoothstep(.15,.55,h)); c=mix(c,vec3(1.1,.24,.06),smoothstep(.55,.85,h)); c=mix(c,vec3(.10,.07,.07),smoothstep(.85,1.2,h)); gl_FragColor=vec4(c*A,A*smoothstep(.35,1.,h)*.9); }
+        else { float A=smoothstep(1.02,.2,r)*(1.-a)*.8*close*smoothstep(.25,.6,f+(1.-a)*.35); vec3 c=vec3(.93,.95,.97)*(skylight(N)+SUNLIGHT*(max(dot(N,LIGHT),0.)*.55+.12))+SUNLIGHT*pow(s,5.)*.5; gl_FragColor=vec4(fog(c,V,d)*A,A); }
+      }` }));
+    m.renderOrder = 7;
     m.frustumCulled = false; scene.add(m);
   }
   add(kind, pos, vel, size, grow, life, dark = 0) {

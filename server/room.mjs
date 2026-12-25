@@ -1,4 +1,4 @@
-// One shared world. The server is the referee: it knows where all 106 vehicles are, who sits
+// One shared world. The server is the referee: it knows where all 118 vehicles are, who sits
 // where, what is wrecked, and who won. Each player's own computer moves their own body and
 // whatever they are driving, so controls never feel laggy, and tells the server the result.
 import { BYTES, PROTOCOL, WORLD, FLAG, read } from '../src/net/wire.js';

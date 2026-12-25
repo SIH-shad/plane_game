@@ -28,12 +28,15 @@ export class Heli extends Flight {
     }
     this.throttle += ((this.dead ? 0 : 0.55 + Math.abs(s.lift) * 0.2 + Math.abs(s.y) * 0.2) - this.throttle) * ease(2, dt);
     this.turning = (this.turning || 0) + (s.x * S.turn * (this.dead ? 0.5 : 1) - (this.turning || 0)) * ease(5, dt); this.heading += this.turning * dt;
-    const f = Math.sin(this.heading), c = Math.cos(this.heading), top = S.fast + this.boost * (S.maxSpeed - S.fast), go = (s.y > 0 ? s.y * top : s.y * S.back) * (this.dead ? 0.35 : 1), side = s.yaw * S.side * (this.dead ? 0.3 : 1);
-    const m = ease(Math.abs(s.y) + Math.abs(s.yaw) > 0.08 ? 0.95 : 1.25, dt); v.x += (f * go + c * side - v.x) * m; v.z += (-c * go + f * side - v.z) * m;
+    const under = solids ? solids.floor(p.x, p.y - S.wheels, p.z, 2) : world.surface(p.x, p.z), gapY = Math.max(0, p.y - S.wheels - under), down = s.lift < -0.25 && !this.dead, slow = down ? clamp((gapY - 1) / 45, 0, 1) : 1; // going down also slows you down, so you always arrive gently
+    const f = Math.sin(this.heading), c = Math.cos(this.heading), top = S.fast + this.boost * (S.maxSpeed - S.fast), go = (s.y > 0 ? s.y * top : s.y * S.back) * (this.dead ? 0.35 : slow), side = s.yaw * S.side * (this.dead ? 0.3 : slow);
+    const m = ease(down ? 1.25 + (1 - slow) * 1.6 : Math.abs(s.y) + Math.abs(s.yaw) > 0.08 ? 0.95 : 1.25, dt); v.x += (f * go + c * side - v.x) * m; v.z += (-c * go + f * side - v.z) * m;
     let up = this.dead ? -9.5 : s.lift > 0 ? s.lift * S.climb : s.lift * S.sink; const flat = Math.hypot(v.x, v.z), sea = world.height(p.x, p.z) < -0.4;
     // Easy flying: skim over hills and waves instead of into them. Slow down to land.
-    if (this.easy && !this.dead) for (const t of [0.5, 1.2, 2.2, 3.4]) { const h = world.surface(p.x + v.x * t, p.z + v.z * t), room = flat > 13 ? 7 + flat * 0.05 : sea ? 3 : -9; const need = (h + room + S.wheels - p.y) / t; if (need > up) up = Math.min(24, need * 1.15); }
-    v.y += (up - v.y) * ease(this.dead ? 1.4 : 2.8, dt); p.addScaledVector(v, dt); if (p.y > 1800) p.y = 1800;
+    if (this.easy && !this.dead) for (const t of [0.5, 1.2, 2.2, 3.4]) { const h = world.surface(p.x + v.x * t, p.z + v.z * t), room = down ? (flat > 7 ? 1 + flat * 0.12 : sea ? 3 : -9) : flat > 13 ? 7 + flat * 0.05 : sea ? 3 : -9; const need = (h + room + S.wheels - p.y) / t; if (need > up) up = Math.min(24, need * 1.15); }
+    if (!this.dead) up = Math.max(up, -(1.1 + gapY * 0.6)); // soft landing on whatever is below: ground, roof or deck
+    const steep = under < world.ground(p.x, p.z) + 0.4 && world.steep(p.x, p.z) > (this.easy ? 0.85 : 0.65); this.noLand = steep && down && gapY < 9; if (this.noLand && this.easy) up = Math.max(up, (1.5 - gapY) * 1.5);
+    v.y += (up - v.y) * ease(this.dead ? 1.4 : gapY < 6 && v.y < up ? 7 : 2.8, dt); p.addScaledVector(v, dt); if (p.y > 1800) p.y = 1800;
     if (solids) { _p.copy(p); _p.y -= 1; if (solids.push(_p, 2.6, 2.4, 0.2, null, false) > 0) { if (flat > 20) { this.crash = 'crash'; return; } p.x = _p.x; p.z = _p.z; v.x *= 0.4; v.z *= 0.4; } }
 
     const along = v.x * f - v.z * c, across = v.x * c + v.z * f; this.speed = v.length();
@@ -41,7 +44,8 @@ export class Heli extends Flight {
 
     const floor = solids ? solids.floor(p.x, p.y - S.wheels, p.z, 2) : world.surface(p.x, p.z); if (p.y > floor + S.wheels) return;
     if (sea && floor < 0.5) { if (this.easy && !this.dead) { p.y = floor + S.wheels + 0.1; v.y = Math.max(0, v.y); } else this.crash = 'splash'; return; }
-    if (v.y < (this.dead ? -13 : -10) || flat > 17 || (floor < world.ground(p.x, p.z) + 0.4 && world.steep(p.x, p.z) > 0.5)) { this.crash = 'crash'; return; }
+    if (v.y < (this.dead ? -13 : -10) || flat > 17 || (steep && !this.easy)) { this.crash = 'crash'; return; }
+    if (steep && !this.dead) { p.y = floor + S.wheels + 0.05; v.y = Math.max(0, v.y); return; }
     this.landed = true; this.touch = Math.min(1, 0.25 - v.y / 14); p.y = floor + S.wheels; v.set(0, 0, 0);
   }
   #pose(pitch, right, k) { this.tip += (pitch - this.tip) * k; this.lean += (right - this.lean) * k; const h = this.heading; this.quat.setFromAxisAngle(Y, -h).multiply(_q.setFromAxisAngle(X, this.tip)).multiply(_q.setFromAxisAngle(Z, this.lean)); this.sync(); this.heading = h; }

@@ -9,6 +9,8 @@ import { inside } from '../sim/forts.js';
 import { COLORS } from '../config.js';
 import { HeliModel, BomberModel, Bunker, Front, Load, Scars, setGround } from './war.js';
 import { Ribbons, Trail, Puffs } from './effects.js';
+import { Post, LEVELS, noiseTexture } from './post.js';
+import { SUN } from '../sim/world.js';
 
 export const VIEWS = ['chase', 'cockpit', 'top'];
 const ease = (r, dt) => 1 - Math.exp(-r * dt), clamp = THREE.MathUtils.clamp;
@@ -24,7 +26,7 @@ export class View {
     this.gl.outputColorSpace = THREE.LinearSRGBColorSpace; // the shaders already write screen colours
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.6, 12000);
-    this.shared = { uTime: { value: 0 }, uPx: { value: 0.004 } };
+    this.shared = { uTime: { value: 0 }, uPx: { value: 0.004 }, uCut: { value: 0.5 }, uShadowOn: { value: 1 }, uNoise: { value: noiseTexture() }, uShadow: { value: null }, uSM: { value: new THREE.Matrix4() } }; this.post = new Post(this.gl, this.shared); this.sun = new THREE.Vector3();
     this.outside = new THREE.Group(); this.scene.add(this.outside); this.land = new Landscape(this.outside, world, this.shared);
     this.town = new Town(this.outside, world, this.shared); this.front = new Front(this.scene, this.shared); this.scars = new Scars(this.outside, this.shared, world); setGround((x, z) => world.surface(x, z)); this.follow = null; this.under = null; this.gaze = null; this.gazeTurn = { x: 0, y: 0 }; this.held = false;
     this.ribbons = new Ribbons(this.scene, this.shared);
@@ -38,7 +40,8 @@ export class View {
   setChart(chart) { this.bunker = new Bunker(this.scene, this.shared, chart); }
   // Height of whatever is below you: the ground, or the floor of the room you are in
   #ground(x, z) { return this.under ? this.under.floor : this.world.ground(x, z); }
-  resize(w, h) { this.w = w; this.h = h; this.gl.setSize(w, h, false); this.camera.aspect = w / h; }
+  // w, h: the size everything on top is laid out in. rw, rh: how many real pixels the 3D picture gets.
+  resize(w, h, rw = w, rh = h, level = LEVELS[0]) { this.w = w; this.h = h; this.rw = rw; this.rh = rh; this.gl.setSize(rw, rh, false); this.camera.aspect = w / h; this.post.resize(rw, rh, level); }
   setMode(m) { this.mode = m; this.fresh = true; }
 
   #jet(p) {
@@ -106,7 +109,7 @@ export class View {
       _v.copy(b.pos).addScaledVector(b.vel, -0.012);
       b.by === me ? this.ribbons.piece(_v, b.pos, 0.2, 0.28, 1, 0.96, 0.72, 1, 1) : this.ribbons.piece(_v, b.pos, 0.2, 0.28, 1, 0.45, 0.25, 1, 1);
     }
-    for (const r of game.rockets) { const L = r.vel.length(); _v.copy(r.pos).addScaledVector(r.vel, -1.8 / L); this.ribbons.piece(_v, r.pos, 0.16, 0.1, 0.95, 0.92, 0.95, 1, 1); this.puffs.add(1, _v, r.vel, 0.55, 0, 0.05); r.puff = (r.puff || 0) + dt * L; let n = 0; while (r.puff > 6 && n++ < 5) { r.puff -= 6; _w.copy(r.pos).addScaledVector(r.vel, -(3 + r.puff) / L); this.puffs.add(0, _w, null, 0.6, 1.5, 0.9); } }
+    for (const r of game.rockets) { const L = r.vel.length(); _v.copy(r.pos).addScaledVector(r.vel, -1.8 / L); this.ribbons.piece(_v, r.pos, 0.16, 0.1, 0.95, 0.92, 0.95, 1, 1); _w.copy(_v).addScaledVector(r.vel, -dt); this.puffs.add(1, _w, r.vel, 0.55, 0, 0.05); r.puff = (r.puff || 0) + dt * L; let n = 0; while (r.puff > 6 && n++ < 5) { r.puff -= 6; _w.copy(r.pos).addScaledVector(r.vel, -(3 + r.puff) / L); this.puffs.add(0, _w, null, 0.6, 1.5, 0.9); } }
     this.front.update(game.war, cam, dt, this.puffs, this.ribbons, this.shared.uTime.value);
     for (const m of game.missiles) {
       _w.set(0, 0, 3).applyQuaternion(m.quat); _v.copy(m.pos).add(_w);
@@ -116,8 +119,16 @@ export class View {
       this.puffs.add(1, _v, null, 0.9, 0, 0.05);
     }
     this.ribbons.end(); this.puffs.update(dt);
-    if (!this.under) { this.land.update(this.camera, cam.y - this.world.surface(cam.x, cam.z)); this.town.update(this.camera); } this.scars.update(dt); this.bunker?.update(game.war, this.under, cam);
-    this.gl.render(this.scene, this.camera);
+    const high = Math.max(0, cam.y - this.world.surface(cam.x, cam.z)), reach = clamp(48 + high * 1.5, 64, 620); if (!this.under) { this.land.update(this.camera, high, reach * 1.5); this.town.update(this.camera); } this.scars.update(dt); this.bunker?.update(game.war, this.under, cam);
+    this.#picture(reach);
+  }
+
+  // Shadows first, then the scene, then glow and sun rays on top
+  #picture(reach) {
+    const c = this.camera, P = this.post, gl = this.gl, S = this.sun; this.shared.uShadowOn.value = this.under ? 0 : 1;
+    if (!this.under) { c.getWorldDirection(_v); _v.y = 0; if (_v.lengthSq() > 1e-4) _v.normalize(); else _v.set(0, 0, 0); _w.copy(c.position).addScaledVector(_v, reach * 0.62); _w.y = this.world.surface(_w.x, _w.z) * 0.6 + Math.min(this.at.y, c.position.y) * 0.4; P.shadows(this.scene, _w, reach, this.land.leafy); }
+    _v.set(...SUN); const front = c.getWorldDirection(_w).dot(_v); _v.multiplyScalar(1000).add(c.position).project(c); S.set(_v.x * 0.5 + 0.5, _v.y * 0.5 + 0.5, 0); const off = Math.max(0, Math.abs(_v.x) - 1, Math.abs(_v.y) - 1); S.z = this.under || front < 0.05 ? 0 : clamp(1 - off * 1.6, 0, 1) * clamp((front - 0.05) * 4, 0, 1);
+    gl.setRenderTarget(P.main); gl.render(this.scene, c); P.finish(S);
   }
 
   #shade(blob, pos, heading, size, high, reach = 3.2) {
@@ -181,7 +192,7 @@ export class View {
     if (!(this.mode === 'top' && f?.spec.bomber && !f.landed)) this.sighting = false; this.shake = Math.max(0, this.shake - dt * 1.8); let wantFov = 62, nearBy = false;
     if (this.follow) { // ride along behind a flying missile, then look at where it came down
       const s = this.follow, p = s.pos, v = s.vel, L = Math.hypot(v.x, v.y, v.z) || 1; nearBy = false; wantFov = 60; if (s.done) s.gone = (s.gone || 0) + dt;
-      if (s.done) { const a = s.gone * 0.25 + Math.atan2(-v.x, -v.z); _v.set(p.x + Math.sin(a) * 190, p.y + 75, p.z + Math.cos(a) * 190); } else if (s.t < 1.6) _v.set(s.from.x - 22, s.from.y + 5, s.from.z + 30); else { const H = Math.hypot(v.x, v.z) || 1; _v.set(p.x - v.x / L * 30 - v.z / H * 15, p.y - v.y / L * 30 + 9, p.z - v.z / L * 30 + v.x / H * 15); }
+      if (s.done) { const a = s.gone * 0.25 + Math.atan2(-v.x, -v.z); _v.set(p.x + Math.sin(a) * 190, p.y + 75, p.z + Math.cos(a) * 190); } else if (s.t < 1.6) _v.set(s.from.x - 11, s.from.y + 3, s.from.z + 15); else { const H = Math.hypot(v.x, v.z) || 1; _v.set(p.x - v.x / L * 30 - v.z / H * 15, p.y - v.y / L * 30 + 9, p.z - v.z / L * 30 + v.x / H * 15); }
       _v.y = Math.max(_v.y, this.world.surface(_v.x, _v.z) + 5); if (s.t < 0.1 || (s.done && s.gone <= dt)) cam.position.copy(_v); else if (s.done || s.t < 2.6) cam.position.lerp(_v, ease(s.done ? 3 : 4, dt)); else cam.position.copy(_v); cam.up.copy(Y); _t.set(p.x + (s.done || s.t < 1.6 ? 0 : v.x / L * 40), p.y + (s.done || s.t < 1.6 ? 4 : v.y / L * 40), p.z + (s.done || s.t < 1.6 ? 0 : v.z / L * 40)); cam.lookAt(_t); this.fresh = true; this.shaken = true;
     } else if (!me.alive) {
       // Circle slowly around the place it happened.
@@ -234,10 +245,10 @@ export class View {
     this.fov += (wantFov - this.fov) * ease(3.5, dt);
     // Narrow phone screens need a wider lens.
     cam.fov = cam.aspect < 1.3 ? Math.min(85, this.fov * 1.2) : this.fov; cam.near = nearBy ? 0.18 : 0.6; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-    this.shared.uPx.value = 2 * Math.tan(cam.fov * Math.PI / 360) / this.h;
+    this.shared.uPx.value = 2 * Math.tan(cam.fov * Math.PI / 360) / this.rh;
   }
 
-  // Where something in the world lands on the screen, in game pixels.
+  // Where something in the world lands on the screen, in layout units.
   // The spot on the ground under a point of the screen (0 to 1), or null for sky
   spot(u, v) { const c = this.camera; c.updateMatrixWorld(); _v.set(u * 2 - 1, 1 - v * 2, 0.5).unproject(c).sub(c.position).normalize(); return this.#cast(c.position, _v); }
   #cast(o, d) { let t = 0, h = 15; for (let i = 0; i < 700 && t < 9000; i++) { t += h; const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t; if (y <= this.world.surface(x, z)) { if (h < 1) return { x, y, z, d: t }; t -= h; h /= 5; } else if (h >= 15) h = Math.min(60, 15 + t * 0.01); } return null; }

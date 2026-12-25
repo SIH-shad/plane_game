@@ -1,8 +1,8 @@
 # Plane Game
 
-A pixel-art open world that runs in the browser. Walk, swim, drive, sail and fly around autumn islands at sunset, alone or with up to 20 friends in one shared world.
+A smooth 3D open world that runs in the browser. Walk, swim, drive, sail and fly around autumn islands at sunset, alone or with up to 20 friends in one shared world.
 
-**Version 0.5**: live radar, moving targets and a stealth bomber.
+**Version 0.6**: a whole new look, real towns, bases hidden in the jungle, and helicopters that land on roofs.
 
 **Play:** <https://sih-shad.github.io/plane_game/>
 
@@ -14,7 +14,7 @@ A pixel-art open world that runs in the browser. Walk, swim, drive, sail and fly
 
 ## Playing together
 
-- Everyone shares the same 106 vehicles. If a friend takes the ship, it is gone from the port for everyone.
+- Everyone shares the same 118 vehicles. If a friend takes the ship, it is gone from the port for everyone.
 - Get in next to a friend: cars, jeeps and speedboats have 4 seats, mini planes, helicopters and bombers have 2. On the ship, walk around on deck while someone sails it.
 - **Dogfights:** friends in jets and helicopters in the air can shoot each other and bombers down. People on foot, in cars, boats or mini planes cannot be shot.
 - **Races:** sit in any vehicle, open the menu (P) and choose **Start a race**. Set a marker on the map first to choose the finish. Friends in the same kind of vehicle press J to join.
@@ -34,7 +34,7 @@ On the free plan the server sleeps after 15 quiet minutes, and the first visitor
 
 ## Missile bases
 
-There are four, marked with a rocket on the map. Each has two helicopters on top.
+There are four, hidden in the jungle between the hills and marked with a rocket on the map. Each has two helicopters on top.
 
 1. **Go down.** Walk to the bunker door and press E.
 2. **Build.** Carry the four parts from the shelves to the yellow stand, in order: engine, fuel tank, guidance box, nose cone.
@@ -49,7 +49,7 @@ There are four, marked with a rocket on the map. Each has two helicopters on top
 
 1. Click an arrow. You see its speed, direction, height and its route as dots.
 2. Click a dot ahead of it to choose where to meet it. **Gets there in** starts counting down.
-3. Do the same sums for that spot. For something that flies, use `distance + height × C` instead of the distance, and take 1 second off the time.
+3. Do the same sums for that spot. For something that flies, use `distance + height × C` instead of the distance, and take 1 second off the time. For a target on the ground well below the base, use `distance - height × C`. The desk shows the height.
 4. Press L when **Gets there in** equals your missile's time.
 
 Next to something that flies, the missile goes off by itself as it passes, up to 180 m away.
@@ -65,11 +65,15 @@ Within 45 m the target is destroyed, within 95 m it is damaged. Targets come bac
 - 4 drone ships, 5 drone planes and 3 drone helicopters that travel the world on their own
 - 5 stealth bombers, one at each airport
 - 13 fighter helicopters, at every airport and missile base
-- 7 towns with houses and shops, each with a port, speedboats, a ship and a float plane
-- Roads and bridges that join them, and 26 petrol stations
+- 11 towns with streets, shops, flats, houses, market stalls and three rooftop helipads each. 7 of them have a port with speedboats, a ship and a float plane
+- Roads and bridges that join them, and 28 petrol stations
 - Rivers, sea, beaches, forests and mountains you can swim in, drive over and climb
 
 The world is 16 km across and wraps round, so you never reach an edge.
+
+## Picture quality
+
+The game starts at high quality and lowers it by itself if your computer is too slow. To choose it yourself, press P and click **Picture quality**: auto, high, medium, low or lowest. It needs a browser with WebGL 2, which every current one has.
 
 ## Controls
 
@@ -162,7 +166,8 @@ src/sim/traffic.js      drones and their routes
 src/sim/solid.js        what you can stand on and bump into
 src/sim/game.js         getting in and out, fuel, weapons, damage, enemy pilots
 src/render/             sky, sea, land, trees, models, buildings, effects, cameras
-src/ui/                 HUD, map, launch desk, cockpit, pixel font
+src/render/post.js      shadows, glow, sun rays, quality levels
+src/ui/                 HUD, map, launch desk, cockpit, text
 tests/                  "npm test" flies, drives, sails and swims by itself
 ```
 
@@ -177,9 +182,10 @@ After changing anything in the world, run `npm run build`. It also refreshes the
 - [x] 0.3 Online: one shared world for 20, passengers, chat, dogfights, races
 - [x] 0.4 Fighter helicopters, underground missile bases, launch desk with real sums
 - [x] 0.5 Live radar map, moving targets, stealth bomber with bombs
-- [ ] 0.6 Real day and night, a home for everyone, invites, and a database that remembers
-- [ ] 0.7 The big ship: pool, kitchen, fishing, cabins, table tennis
-- [ ] 0.8 People and traffic in the towns
+- [x] 0.6 New graphics, real towns, jungle bases, rooftop landings
+- [ ] 0.7 Real day and night, a home for everyone, invites, and a database that remembers
+- [ ] 0.8 The big ship: pool, kitchen, fishing, cabins, table tennis
+- [ ] 0.9 People and traffic in the towns
 
 ## Credits
 

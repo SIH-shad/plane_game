@@ -70,9 +70,14 @@ export function plan(world) {
     pick.kind = 'town'; pick.r = 260; towns.push(pick);
     around(pick.x, pick.z, 400, (i, x, z) => { const d = Math.hypot(x - pick.x, z - pick.z); h[i] = mix(h[i], mix(h[i], pick.y, 0.88), 1 - smooth(175, 390, d)); });
   }
+  // One more town within a short drive of each airport that has none yet
+  const r2 = rng(world.seed * 211 + 7), MORE = ['ATRAI', 'KARATOA', 'MAHANANDA', 'DHALESHWARI', 'SANGU'], extra = [];
+  for (const b of bases) { if (!far(towns, b.x, b.z, 2300)) continue; let best = -1e9, pick = null;
+    for (let t = 0; t < 1500; t++) { const a = r2() * 6.2832, d = 1250 + r2() * 1100, x = b.x + Math.sin(a) * d, z = b.z + Math.cos(a) * d, y = H(x, z), q = local(b, x, z); if (y < 5 || y > 90 || (Math.abs(q.v + 90) < 420) || !far(bases, x, z, 1200) || !far(towns, x, z, 1500)) continue; let s = 0; for (let k = 0; k < 12; k++) for (const e of [80, 170]) { const w = H(x + Math.sin(k / 2) * e, z + Math.cos(k / 2) * e); s -= Math.abs(w - y) + (w < 2 ? 14 : 0); } if (s > best) { best = s; pick = { x, z, y, heading: r2() * 6.28 }; } }
+    if (!pick) continue; pick.kind = 'town'; pick.r = 260; pick.name = MORE[extra.length]; extra.push(pick); towns.push(pick); around(pick.x, pick.z, 400, (i, x, z) => { const d = Math.hypot(x - pick.x, z - pick.z); h[i] = mix(h[i], mix(h[i], pick.y, 0.88), 1 - smooth(175, 390, d)); }); }
   for (const b of bases) b.name = `${name()} AIRPORT`;
   for (const t of towns) {
-    const nm = name(); t.name = nm; if (!t.port) continue;
+    const nm = t.name || name(); t.name = nm; if (!t.port) continue;
     const p = { ...t.port, kind: 'port', name: `${nm} PORT`, y: 2.4, long: 96, r: 190 }; ports.push(p); t.port = p;
     const dig = (u, v, reach, deep) => { const c = spot(p, u, v); around(c.x, c.z, reach + 60, (i, x, z) => { const d = Math.hypot(x - c.x, z - c.z); h[i] = Math.min(h[i], mix(-deep, h[i], smooth(reach, reach + 60, d))); }); };
     dig(150, 0, 90, 12); dig(75, 0, 34, 5);
@@ -125,7 +130,7 @@ export function plan(world) {
   const group = nodes.map((_, i) => i), links = nodes.map(() => 0);
   for (const [d, i, j] of pairs) { if (d > 7500 || (group[i] === group[j] && (links[i] > 1 || links[j] > 1 || d > 4200))) continue; const q = route(nodes[i], nodes[j]); if (!q) continue; let L = 0; for (let k = 1; k < q.length; k++) L += Math.hypot(q[k].x - q[k - 1].x, q[k].z - q[k - 1].z); if (L > d * 2.6) continue; lay(q, ROAD, nodes[i].y, nodes[j].y); links[i]++; links[j]++; const g = group[j]; group.forEach((v, k) => { if (v === g) group[k] = group[i]; }); }
   for (const b of bases) lay([spot(b, 40, 60), spot(b, 40, 120), spot(b, 40, 178)], ROAD, b.y, b.y);
-  for (const t of towns) for (const [u0, v0, u1, v1] of [[-135, 0, 175, 0], [0, -105, 0, 105], [-130, -84, 130, -84], [-130, 84, 130, 84]]) { const a = [], n = 12; for (let k = 0; k <= n; k++) a.push(spot(t, mix(u0, u1, k / n), mix(v0, v1, k / n))); lay(a, 3.8); }
+  for (const t of towns) for (const [u0, v0, u1, v1] of [[-135, 0, 175, 0], [0, -105, 0, 105], [-130, -84, 130, -84], [-130, 84, 130, 84], [-92, -84, -92, 84], [92, -84, 92, 84]]) { const a = [], n = 12; for (let k = 0; k <= n; k++) a.push(spot(t, mix(u0, u1, k / n), mix(v0, v1, k / n))); lay(a, 3.8); }
 
   for (const b of bases) around(b.x, b.z, 660, (i, x, z) => { const { u, v } = local(b, x, z); if (Math.abs(u) < 540 && Math.abs(v - 10) < 165) h[i] = b.y; });
 
@@ -159,11 +164,19 @@ export function plan(world) {
     put(b, 'tower', 105, 112, -Math.PI / 2); put(b, 'terminal', 170, 114, -Math.PI / 2, { w: 24, d: 8, h: 7 });
     for (const [u, v] of [[-205, 96], [-205, 112], [-221, 96], [-221, 112]]) put(b, 'tank', u, v, 0); put(b, 'pump', -190, 74, 0); put(b, 'sock', 0, -52, 0);
   }
-  for (const t of towns) for (const v0 of [-84, 0, 84]) for (let u = -122; u <= 122; u += 24) for (const s of [-1, 1]) {
-    if (Math.abs(u) < 14 || r() < 0.26) continue; const mid = v0 === 0 && Math.abs(u) < 80;
-    put(t, mid ? 'shop' : 'house', u + r() * 3, v0 + s * (15 + r() * 2), s > 0 ? -Math.PI / 2 : Math.PI / 2, mid ? { w: 7 + r() * 2.5, d: 5.5, h: 6.5 + Math.floor(r() * 3) * 3.2 } : { w: 5 + r() * 2, d: 4 + r() * 1.2, h: 3.6 + (r() < 0.4 ? 2.8 : 0) });
+  // Towns: tall buildings and shops in the middle, homes with gardens around them
+  for (const t of towns) {
+    const L = [[152, 22, 17, 15]]; let pads = 0, count = 0; // what is already taken: middle and half sizes along u and v
+    const fits = (u, v, a, b, m = 1) => { if (L.some((q) => Math.abs(q[0] - u) < q[2] + a + m && Math.abs(q[1] - v) < q[3] + b + m) || !free(t, u, v, a, b)) return false; let lo = 1e9, hi = -1e9; for (const i of [-1, 1]) for (const j of [-1, 1]) { const q = spot(t, u + i * a, v + j * b), y = H(q.x, q.z); lo = Math.min(lo, y); hi = Math.max(hi, y); } return lo > 1.6 && hi - lo < 4; };
+    const set = (type, u, v, turn, o, side) => { const a = side ? o.d : o.w, b = side ? o.w : o.d; if (!fits(u, v, a, b, 0.35)) return false; L.push([u, v, a, b]); const p = spot(t, u, v); let y = 1e9; for (const i of [-1, 1]) for (const j of [-1, 1]) { const q = spot(t, u + i * a, v + j * b); y = Math.min(y, H(q.x, q.z)); } things.push({ type, x: p.x, z: p.z, y: y + 0.15, heading: t.heading + turn, seed: r(), site: t, ...o }); count++; return true; };
+    const block = (tall) => { const pad = pads < 3 && tall, w = pad ? 10.5 : 7.5 + r() * 3, d = pad ? 10 : 7 + r() * 2.5; return { w, d, h: (tall ? 6 + Math.floor(r() * 6) : 3 + Math.floor(r() * 3)) * 3.2 + 0.8, pad }; }, shop = () => ({ w: 4.6 + r() * 2.6, d: 5.5 + r() * 1.5, h: (2 + Math.floor(r() * 3)) * 3.2 + 0.4 }), home = () => ({ w: 5 + r() * 2.2, d: 4.2 + r() * 1.2, h: r() < 0.55 ? 6.4 : 3.6 });
+    for (const v0 of [0, -84, 84]) for (const s of [-1, 1]) for (let u = -128; u < 130;) { const mid = Math.abs(u) < 80 && (v0 === 0 || v0 * s < 0), k = r(), [type, o] = mid && k < 0.42 ? ['block', block(v0 === 0)] : mid ? ['shop', shop()] : k < 0.16 ? ['block', block(false)] : ['house', home()], back = type === 'house' ? 13.5 : 10.4; if (set(type, u + o.w, v0 + s * (back + o.d), s > 0 ? -Math.PI / 2 : Math.PI / 2, o, false)) { if (o.pad) pads++; u += o.w * 2 + (type === 'house' ? 3 + r() * 4 : 0.5 + r() * 1.2); } else u += 4; }
+    for (const u0 of [0, -92, 92]) for (const s of [-1, 1]) for (let v = -72; v < 74;) { const k = r(), [type, o] = k < 0.3 ? ['block', block(u0 === 0)] : k < 0.6 ? ['shop', shop()] : ['house', home()], back = type === 'house' ? 12.5 : 10.4; if (set(type, u0 + s * (back + o.d), v + o.w, s > 0 ? Math.PI : 0, o, true)) { if (o.pad) pads++; v += o.w * 2 + 1 + r() * 2; } else v += 4; }
+    const small = (type, u, v, a, turn = 0, o = {}) => { if (L.some((q) => Math.abs(q[0] - u) < q[2] + a && Math.abs(q[1] - v) < q[3] + a)) return; const q = spot(t, u, v), y = H(q.x, q.z); if (y < 1.8 || roadGap(q.x, q.z) < 7.6) return; L.push([u, v, a, a]); things.push({ type, x: q.x, z: q.z, y, heading: t.heading + turn, seed: r(), site: t, ...o }); }, parked = (u, v) => [[-50, 7.6], [62, -7.6], [100, 91.6]].some((c) => u > c[0] - 6 && u < c[0] + 46 && Math.abs(v - c[1]) < 4);
+    for (const v0 of [0, -84, 84]) for (let u = -120; u <= 144; u += 24) for (const s of [-1, 1]) { small('lamp', u, v0 + s * 8.6, 0.3, s > 0 ? Math.PI : 0); if (!parked(u + 12, v0 + s * 8.9)) small(r() < 0.75 ? 'tree' : 'bench', u + 12, v0 + s * 8.9, 0.6, s > 0 ? 0 : Math.PI, { size: 0.62 + r() * 0.2 }); }
+    for (let n = 0; n < 120; n++) small(r() < 0.86 ? 'tree' : 'stall', -135 + r() * 270, -112 + r() * 224, 2.4, r() * 6.28, { size: 0.8 + r() * 0.6 });
+    t.count = count; t.pads = pads;
   }
-  for (const t of towns) for (let u = -108; u <= 140; u += 41) { const q = spot(t, u, 8.6); if (roadGap(q.x, q.z) > 6.4) put(t, 'lamp', u, 8.6, Math.PI); }
   for (const s of stations) things.push({ type: 'station', x: s.x, z: s.z, y: s.y, heading: s.heading, seed: r(), site: s });
   for (const p of ports) { things.push({ type: 'dock', x: p.x, z: p.z, y: p.y, heading: p.heading, seed: r(), site: p, long: p.long }); put(p, 'shed', -30, 24, Math.PI, { w: 9, d: 6, h: 5 }); put(p, 'lighthouse', -14, -34, 0); }
 

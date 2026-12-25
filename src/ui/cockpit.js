@@ -5,45 +5,45 @@ const DEG = 180 / Math.PI;
 export class Cockpit {
   constructor(world) { this.world = world; this.radar = document.createElement('canvas'); this.sweep = 0; }
 
-  // The dashboard is drawn for a 480 pixel wide screen and centred on wider ones.
+  // The dashboard is drawn for a screen 480 units wide and centred on wider ones.
   #plan(w, h) {
     this.w = w; this.h = h; const H = this.H = Math.round(Math.min(h * 0.36, 104)), top = this.top = h - H, k = this.k = Math.min(1, w / 470), m = w / 2;
     const r = this.r = Math.max(11, Math.floor(H * 0.185)), y1 = top + 13 + r, y2 = y1 + r * 2 + 5, g = r * 2 + 6, x0 = Math.round(m - 58 * k - r - g * 2 - 4);
     this.dials = { speed: [x0, y1], ball: [x0 + g, y1], alt: [x0 + g * 2, y1], g: [x0, y2], compass: [x0 + g, y2], climb: [x0 + g * 2, y2] };
     this.scope = { x: Math.round(m - 47 * k), y: top + 10, w: Math.round(94 * k), h: H - 20 };
     const s = Math.floor(r * 0.8), xr = Math.round(m + 58 * k + s + 6); this.small = { s, x: xr, dx: s * 2 + 6, y1: top + 16 + s, y2: top + 22 + s * 3 };
-    const b = this.back = document.createElement('canvas'); b.width = w; b.height = h; const c = b.getContext('2d');
+    const b = this.back = document.createElement('canvas'); const z = this.zoom = this.sharp || 1; b.width = Math.ceil(w * z); b.height = Math.ceil(h * z); const c = b.getContext('2d'); c.scale(z, z);
     const INK = '#151126', A = '#2b2542', B = '#3a3357', C = '#4d4570', D = '#6b6192';
     // canopy bars
-    for (const s2 of [-1, 1]) for (let y = 0; y < top; y++) { const t = y / top, x = m + s2 * (w * 0.5 - 4 + 10 * (1 - t) - Math.pow(t, 2.2) * w * 0.085); c.fillStyle = INK; c.fillRect(Math.round(x) - 4, y, 8, 1); c.fillStyle = C; c.fillRect(Math.round(x) - (s2 < 0 ? -1 : 2), y, 1, 1); c.fillStyle = A; c.fillRect(Math.round(x) - 2, y, 3, 1); }
+    const curve = (off, side) => { const P = []; for (let y = -2; y <= top + 6; y += 3) { const t = Math.max(0, y / top); P.push([m + side * (w * 0.5 - 4 + 10 * (1 - t) - Math.pow(t, 2.2) * w * 0.085) + off, y]); } return P; }, stroke = (P, col, wd) => { c.strokeStyle = col; c.lineWidth = wd; c.lineJoin = c.lineCap = 'round'; c.beginPath(); P.forEach((p, i) => (i ? c.lineTo(...p) : c.moveTo(...p))); c.stroke(); };
+    for (const q of [-1, 1]) { stroke(curve(0, q), INK, 9); stroke(curve(0, q), A, 6); stroke(curve(-q * 2.4, q), B, 2); stroke(curve(-q * 3.6, q), D, 0.6); }
     // dashboard with a curved top edge
-    for (let x = 0; x < w; x++) { const u = (x - m) / (w / 2), y = Math.round(top + 1 + Math.pow(Math.abs(u), 2.4) * 15); c.fillStyle = INK; c.fillRect(x, y - 2, 1, h); c.fillStyle = D; c.fillRect(x, y, 1, 1); c.fillStyle = C; c.fillRect(x, y + 1, 1, 2); c.fillStyle = B; c.fillRect(x, y + 3, 1, h); }
-    for (let i = 0; i < w * H / 26; i++) { c.fillStyle = Math.random() < 0.5 ? '#352e50' : '#403960'; c.fillRect(Math.floor(Math.random() * w), top + 20 + Math.floor(Math.random() * H), 2, 1); }
-    const panel = (x, y, W, HH) => { c.fillStyle = INK; c.fillRect(x - 1, y - 1, W + 2, HH + 2); c.fillStyle = A; c.fillRect(x, y, W, HH); c.fillStyle = C; c.fillRect(x, y, W, 1); c.fillRect(x, y, 1, HH); for (const [a, b2] of [[2, 2], [W - 4, 2], [2, HH - 4], [W - 4, HH - 4]]) { c.fillStyle = D; c.fillRect(x + a, y + b2, 2, 2); c.fillStyle = INK; c.fillRect(x + a + 1, y + b2 + 1, 1, 1); } };
+    const edge = (dy) => { const P = []; for (let x = -4; x <= w + 4; x += 6) P.push([x, top + 1 + dy + Math.pow(Math.abs((x - m) / (w / 2)), 2.4) * 15]); return P; }, G = c.createLinearGradient(0, top, 0, h); G.addColorStop(0, '#453d63'); G.addColorStop(0.25, B); G.addColorStop(1, '#241f38'); c.fillStyle = G; c.beginPath(); c.moveTo(-4, h + 4); edge(0).forEach((p) => c.lineTo(...p)); c.lineTo(w + 4, h + 4); c.fill(); stroke(edge(-1), INK, 3); stroke(edge(1), D, 0.9);
+    const rr = (x, y, W, HH, q, col) => { c.fillStyle = col; c.beginPath(); c.roundRect ? c.roundRect(x, y, W, HH, q) : c.rect(x, y, W, HH); c.fill(); }, panel = (x, y, W, HH) => { rr(x - 1, y - 1, W + 2, HH + 2, 5, INK); rr(x, y, W, HH, 4, C); rr(x + 0.5, y + 0.8, W - 1, HH - 1.3, 3.6, A); for (const [a, b2] of [[4, 4], [W - 4, 4], [4, HH - 4], [W - 4, HH - 4]]) { disc(c, x + a - 0.5, y + b2 - 0.5, 0.9, INK); disc(c, x + a - 0.7, y + b2 - 0.8, 0.5, D); } };
     panel(x0 - r - 5, top + 8, g * 3 + 4, H - 12); const S = this.scope; panel(S.x - 5, S.y - 5, S.w + 10, S.h + 10);
     panel(xr - s - 5, top + 8, this.small.dx * 2 + 4, H - 12);
     // speaker grilles at both ends
-    for (const s2 of [-1, 1]) { const px = m + s2 * (w * 0.5 - 24); if (w > 430) for (let i = -2; i <= 2; i++) for (let j = 0; j < 5; j++) { c.fillStyle = INK; c.fillRect(Math.round(px + i * 7), top + 34 + j * 9, 3, 3); c.fillStyle = C; c.fillRect(Math.round(px + i * 7), top + 37 + j * 9, 3, 1); } }
+    for (const s2 of [-1, 1]) { const px = m + s2 * (w * 0.5 - 24); if (w > 430) for (let i = -2; i <= 2; i++) for (let j = 0; j < 5; j++) { disc(c, px + i * 7, top + 35 + j * 9, 1.3, INK); } }
     // dial faces
     const face = (x, y, R, ticks) => { disc(c, x, y, R + 2, INK); disc(c, x, y, R + 1, C); disc(c, x, y, R, '#120e20'); for (let i = 0; i < ticks; i++) { const a = i / ticks * Math.PI * 2; line(c, x + Math.sin(a) * (R - 1), y - Math.cos(a) * (R - 1), x + Math.sin(a) * (R - (i % 2 ? 2 : 4)), y - Math.cos(a) * (R - (i % 2 ? 2 : 4)), '#cfc7e6'); } };
     for (const n in this.dials) face(...this.dials[n], r, n === 'ball' ? 0 : 12);
     for (let i = 0; i < 2; i++) for (const y of [this.small.y1, this.small.y2]) face(this.small.x + i * this.small.dx, y, s, 8);
   }
 
-  #needle(c, [x, y], a, len, col = '#f6f1ff') { line(c, x, y, x + Math.sin(a) * len, y - Math.cos(a) * len, col); c.fillStyle = '#d8323a'; c.fillRect(x - 1, y - 1, 2, 2); }
+  #needle(c, [x, y], a, len, col = '#f6f1ff') { line(c, x, y, x + Math.sin(a) * len, y - Math.cos(a) * len, col); disc(c, x, y, 1.1, '#d8323a'); }
 
   draw(c, w, h, game, view, dt) {
-    if (w !== this.w || h !== this.h) this.#plan(w, h);
+    if (w !== this.w || h !== this.h || this.zoom !== (this.sharp || 1)) this.#plan(w, h);
     const me = game.player, f = me.flight, d = this.dials, r = this.r, m = Math.round(w / 2), top = this.top;
     this.#glass(c, w, h, game, view);
-    c.drawImage(this.back, 0, 0);
+    c.drawImage(this.back, 0, 0, this.back.width / this.zoom, this.back.height / this.zoom);
     // left dials
     this.#needle(c, d.speed, f.speed / (f.spec.maxSpeed * 1.66) * 5.6 - 2.8, r - 4); this.#needle(c, d.alt, f.pos.y / 1000 * Math.PI * 2, r - 4); this.#needle(c, d.alt, f.pos.y / 10000 * Math.PI * 2, r - 8, '#f2b632');
     this.#needle(c, d.g, (f.g - 1) * 0.4, r - 4); this.#needle(c, d.climb, -Math.PI / 2 + Math.max(-2.4, Math.min(2.4, f.vel.y / 60)), r - 4);
     { const [x, y] = d.compass; for (const [i, l] of ['N', 'E', 'S', 'W'].entries()) { const a = i * Math.PI / 2 - f.heading; text(c, l, x + Math.sin(a) * (r - 7) - 2, y - Math.cos(a) * (r - 7) - 3, i ? '#cfc7e6' : '#ff6a5a'); } c.fillStyle = '#f2b632'; c.fillRect(x, y - 3, 1, 7); c.fillRect(x - 2, y, 5, 1); }
     { // attitude ball
-      const [x, y] = d.ball, R = r - 1, s = Math.sin(f.bank), co = Math.cos(f.bank), off = f.pitch * R * 1.5;
-      for (let j = -R; j <= R; j++) { const W = Math.floor(Math.sqrt(R * R - j * j)); for (let i = -W; i <= W; i++) { const v = -i * s + j * co - off; c.fillStyle = Math.abs(v) < 0.7 ? '#fff6e4' : v < 0 ? '#5d9bd0' : '#a45a34'; c.fillRect(x + i, y + j, 1, 1); } }
+      const [x, y] = d.ball, R = r - 1, off = f.pitch * R * 1.5;
+      c.save(); c.beginPath(); c.arc(x + 0.5, y + 0.5, R, 0, 7); c.clip(); c.translate(x + 0.5, y + 0.5); c.rotate(-f.bank); c.fillStyle = '#5d9bd0'; c.fillRect(-R * 2, -R * 4, R * 4, R * 4 + off); c.fillStyle = '#a45a34'; c.fillRect(-R * 2, off, R * 4, R * 6); c.fillStyle = '#fff6e4'; c.fillRect(-R * 2, off - 0.5, R * 4, 1); c.restore();
       c.fillStyle = '#f2b632'; c.fillRect(x - 6, y, 4, 1); c.fillRect(x + 3, y, 4, 1); c.fillRect(x, y, 1, 1);
     }
     // engine dials

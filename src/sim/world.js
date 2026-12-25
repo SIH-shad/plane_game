@@ -10,7 +10,7 @@ export { N, CELL, SIZE, TREE };
 // Direction TO the sun you see in the sky, and to the light that paints the land.
 const norm = (v) => { const l = Math.hypot(...v); return v.map((c) => c / l); };
 export const SUN = norm([-0.42, 0.155, -0.9]);
-export const LIGHT = norm([-0.88, 0.62, -0.28]);
+export const LIGHT = norm([-0.52, 0.47, -0.78]);
 
 // Gradient noise that tiles after P cells. u and v run 0..1 across the world.
 function layer(P, rand) {
@@ -43,7 +43,7 @@ export class World {
     this.h = new Float32Array(N * N);       // ground height in metres, sea level is 0
     this.forest = new Float32Array(N * N);  // 0 meadow .. 1 thick forest
     this.lit = new Float32Array(N * N);     // 0 in a mountain's shadow .. 1 in the light
-    const plant = this.#raise();
+    const plant = this.plant = this.#raise();
     this.places = plan(this);  // airports, towns and roads reshape the ground
     this.#grow(plant);
     this.#shade();
@@ -88,6 +88,8 @@ export class World {
     const { near, bases, towns } = this.places;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = j * N + i, h = this.h[k]; this.forest[k] = smooth(0, 0.22, plant(i / N, j / N)) * smooth(2.5, 7, h) * (1 - smooth(190, 270, h)) * smooth(17, 34, near[k]); }
     const clear = (p, R0, R1) => { for (let z = p.z - R1; z <= p.z + R1; z += CELL) for (let x = p.x - R1; x <= p.x + R1; x += CELL) { const i = Math.round(x / CELL), j = Math.round(z / CELL); this.forest[(j & (N - 1)) * N + (i & (N - 1))] *= smooth(R0, R1, Math.hypot(i * CELL - p.x, j * CELL - p.z)); } };
+    // Missile bases hide in thick jungle, right up to the fence
+    for (const f of this.places.forts) for (let z = f.z - 420; z <= f.z + 420; z += CELL) for (let x = f.x - 420; x <= f.x + 420; x += CELL) { const i = Math.round(x / CELL), j = Math.round(z / CELL), k = (j & (N - 1)) * N + (i & (N - 1)), d = Math.hypot(i * CELL - f.x, j * CELL - f.z); this.forest[k] = Math.max(this.forest[k], smooth(50, 72, d) * (1 - smooth(300, 420, d)) * smooth(2.5, 7, this.h[k]) * smooth(17, 30, near[k])); }
     for (const t of towns) clear(t, 165, 230);
     for (const b of bases) for (let u = -560; u <= 560; u += 140) clear({ x: b.x + Math.sin(b.heading) * u, z: b.z - Math.cos(b.heading) * u }, 200, 260);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
