@@ -19,6 +19,7 @@ function boot() {
   const world = new World(7), game = new Game(world), view = new View(scene3d, world), hud = new Hud(overlay, world), sound = new Sound();
   sound.on = options.sound;
   const s = { screen: 'title', options, game, view, note: null, auto: 0, way: null, flown: 0, sat: 0, finder: new Finder(), race: false, missileWarn: 0, copied: false };
+  view.setChart(hud.chart); const desk = hud.desk;
   const input = s.input = new Input(overlay, (e) => { const r = overlay.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * overlay.width, y: (e.clientY - r.top) / r.height * overlay.height, w: overlay.width }; });
   input.zones = () => hud.zones;
 
@@ -34,7 +35,7 @@ function boot() {
   const say = (t) => { s.note = { s: t, t: 2.6 }; };
   const box = $('join'), told = $('told'), who = $('who'), log = $('log'), say_ = $('say'), lineIn = $('line'); let net = null;
   // Screens: title, play, pause, map. Only `play` moves the world and hides the mouse pointer.
-  function show(screen) { s.screen = screen; const play = screen === 'play'; input.menu = !play; input.map = screen === 'map'; overlay.style.cursor = play ? 'none' : 'default'; log.style.display = play ? '' : 'none'; if (!play) { sound.hush(); input.free(); input.keys.clear(); input.held = {}; } }
+  function show(screen) { s.screen = screen; const play = screen === 'play'; input.menu = !play; input.map = screen === 'map' || screen === 'desk'; overlay.style.cursor = play ? 'none' : 'default'; log.style.display = play ? '' : 'none'; if (!play) { sound.hush(); input.free(); input.keys.clear(); input.held = {}; } }
   function start(mode) { if (s.screen !== 'title') return; sound.start(); game.player.flight.easy = options.easy; if (mode === 'dogfight') { game.dogfight(); } else { game.explore(); game.hunted = !!options.hunted; } view.setMode('chase'); input.aim.x = input.aim.y = 0; input.eye.yaw = game.person.heading; input.eye.pitch = -0.14; show('play'); input.lock(); say(mode === 'dogfight' ? (input.touch ? 'Slide your left thumb to steer' : 'Move the mouse to steer') : 'Walk up to anything and get in'); }
   // ---------- playing with friends ----------
   COLORS.forEach((c, i) => { const r = document.createElement('input'); r.type = 'radio'; r.name = 'jacket'; r.value = i; r.style.background = c; r.checked = i === options.color; r.setAttribute('aria-label', `Colour ${i + 1}`); $('jackets').append(r); });
@@ -45,7 +46,7 @@ function boot() {
     e.preventDefault(); if (s.joining) return; const name = who.value.trim(); if (!name) return; s.joining = true; options.name = name; options.color = +(document.querySelector('[name=jacket]:checked')?.value || 0); save(options); sound.start();
     const F = s.finder; if (F.state !== 'up') { told.textContent = 'The server is waking up. This takes about a minute...'; if (F.state === 'off') F.look(); while (F.state === 'looking' && box.classList.contains('on')) await new Promise((r) => setTimeout(r, 300)); }
     if (F.state === 'up' && box.classList.contains('on')) {
-      told.textContent = 'Joining...'; net = new Net(game, { note, warn: () => { s.missileWarn = 2.6; }, chat: chatLine, link: (st, why) => { if (st === 'again') chatLine('', -1, 'Connection lost. Trying again...'); else if (st === 'on' && why) chatLine('', -1, 'Connected again'); }, race: raceNews, wreck: wreckNews });
+      told.textContent = 'Joining...'; net = new Net(game, { note, warn: () => { s.missileWarn = 2.6; }, war: warNews, chat: chatLine, link: (st, why) => { if (st === 'again') chatLine('', -1, 'Connection lost. Trying again...'); else if (st === 'on' && why) chatLine('', -1, 'Connected again'); }, race: raceNews, wreck: wreckNews });
       const r = await net.connect(F.socket, { name, color: options.color, room: location.hash.slice(1) }); if (r === 'ok') { game.player.flight.easy = options.easy; game.online(net, net.id - 1); view.setMode('chase'); view.setJacket(options.color); input.eye.yaw = game.person.heading; input.eye.pitch = -0.14; closeName(); show('play'); input.lock(); chatLine('', -1, `Welcome, ${net.name}. ${input.touch ? 'Tap CHAT to talk.' : 'Enter: chat. Tab: players.'}`); } else { net = null; told.textContent = { full: 'The world is full right now (20 players). Try again soon.', old: 'Your page is an old version. Press Ctrl+Shift+R and try again.' }[r] || 'Could not reach the world. Try again.'; }
     } else if (F.state === 'old') told.textContent = 'The game was just updated. Press Ctrl+Shift+R and try again in a minute.'; else if (box.classList.contains('on')) told.textContent = 'The server did not answer. Try again in a minute.'; s.joining = false;
   });
@@ -56,9 +57,11 @@ function boot() {
   say_.addEventListener('submit', (e) => { e.preventDefault(); const t = lineIn.value.trim(); if (t) net.chat(t); closeChat(); }); lineIn.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeChat(); }); lineIn.addEventListener('blur', () => say_.style.display !== 'none' && closeChat());
   function wreckNews(m) { const by = m.by && net.nameOf(m.by); for (const id of m.riders) chatLine('', -1, by ? `${by} shot down ${net.nameOf(id)}` : `${net.nameOf(id)} ${{ splash: 'hit the water', wreck: 'wrecked a car' }[m.how] || 'crashed'}`); }
 
+  function warNews(m) { if (m.what === 'part') { if (Math.hypot(gap(m.F.f.x - game.body.pos.x), gap(m.F.f.z - game.body.pos.z)) < 60) say(`${m.by} fitted a part. ${m.F.parts} of 4`); } else if (m.what === 'launch') { if (!m.mine) chatLine('', -1, `${m.by} launched a missile from ${m.F.f.name}`); } else if (!m.mine) chatLine('', -1, `${m.by} destroyed ${m.t.name}`); }
+
   // Races: from wherever you are, to a marker on the map, in the same kind of vehicle
   function startRace() {
-    const v = game.ride; if (!v || game.seat) { say('Get in a car, boat or plane first'); return; } const p = v.pos, P = world.places, L = v.spec.sea ? P.ports : v.spec.plane ? P.bases : P.towns, far = (o) => Math.hypot(gap(o.x - p.x), gap(o.z - p.z)), min = v.spec.plane ? 3000 : 1300;
+    const v = game.ride; if (!v || game.seat) { say('Get in a car, boat or plane first'); return; } const p = v.pos, P = world.places, L = v.spec.sea ? P.ports : v.kind === 'heli' ? [...P.bases, ...P.forts] : v.spec.plane ? P.bases : P.towns, far = (o) => Math.hypot(gap(o.x - p.x), gap(o.z - p.z)), min = v.spec.plane ? 3000 : 1300;
     const to = s.way ? { ...s.way, name: 'THE MARKER' } : [...L].filter((o) => far(o) > min).sort((a, b) => far(a) - far(b))[0]; if (far(to) < 250) { say('Put the marker further away'); return; } net.say({ k: 'race', x: to.x, z: to.z, label: to.name });
   }
   function raceNews(r, was) { s.race = !!r && r.in.includes(net.id) && r.phase !== 'over'; if (r && r.phase === 'lobby' && !was) chatLine('', -1, `${net.nameOf(r.host)} starts a race to ${r.label}`); if (s.race && r.phase !== was?.phase) { s.way = { x: r.x, z: r.z }; s.done = false; if (r.phase === 'count' || r.phase === 'go') sound.tick(r.phase === 'go'); } if (r?.phase === 'over' && s.wayRace) s.way = null; s.wayRace = s.race; }
@@ -66,11 +69,13 @@ function boot() {
   function camera() { view.setMode(VIEWS[(VIEWS.indexOf(view.mode) + 1) % VIEWS.length]); say({ chase: 'Behind', cockpit: game.ride ? 'From the seat' : 'Your own eyes', top: 'From above' }[view.mode]); }
   function use() {
     if (game.ride) { if (game.airborne) return; if (!game.leave()) say('Stop first'); return; }
+    const a = game.war.action(); if (a) { if (a.go() === 'console') { desk.open(game.war.forts.find((F) => F.f === game.war.cave(game.person.pos)), game); show('desk'); } return; }
     const v = game.nearRide(); if (!v) return; if (net) net.sit(v); else game.enter(v);
   }
-  const act = {
-    explore: () => start('explore'), dogfight: () => start('dogfight'), resume: () => { show('play'); input.lock(); }, pause: () => s.screen === 'play' && show('pause'), camera: () => s.screen === 'play' && camera(), use: () => s.screen === 'play' && use(),
-    bail: () => { if (game.airborne) game.leave(); }, gear: () => { if (game.airborne && !game.seat) { const f = game.ride.flight; f.gearDown = !f.gearDown; s.autoGear = true; say(f.gearDown ? 'Landing: slowing down' : 'Flying on'); } },
+  const launch = () => { if (!desk.wrong) game.war.launch(desk.F, desk.set, desk.aim); }, stopRide = () => { view.follow = null; view.fresh = true; };
+  const act = { launch, nothing: () => {}, stopride: stopRide, leavedesk: () => act.resume(), deskin: () => desk.zoom(1), deskout: () => desk.zoom(-1),
+    explore: () => start('explore'), dogfight: () => start('dogfight'), resume: () => { show('play'); input.lock(); }, pause: () => s.screen === 'play' && show('pause'), camera: () => s.screen === 'play' && camera(), use: () => s.screen === 'play' && (view.follow ? stopRide() : use()),
+    bail: () => { if (game.airborne) game.leave(); }, gear: () => { if (game.airborne && !game.seat && game.ride.kind !== 'heli') { const f = game.ride.flight; f.gearDown = !f.gearDown; s.autoGear = true; say(f.gearDown ? 'Landing: slowing down' : 'Flying on'); } },
     openmap: () => { if (s.screen === 'title') return; hud.chart.open(game, hud.w, hud.h); show('map'); }, closemap: () => { show('play'); input.lock(); }, zoomin: () => hud.chart.zoom(1, hud.w / 2, hud.h / 2, hud.w, hud.h), zoomout: () => hud.chart.zoom(-1, hud.w / 2, hud.h / 2, hud.w, hud.h), clearway: () => { s.way = null; },
     online: askName, players: () => net && show('players'), chat: openChat, race: () => { show('play'); input.lock(); startRace(); }, joinrace: () => net?.say({ k: 'racejoin' }), quit: () => { net.close(); location.reload(); },
     invite: () => { navigator.clipboard?.writeText(location.href).then(() => { s.copied = true; setTimeout(() => { s.copied = false; }, 2500); }, () => {}); },
@@ -78,11 +83,12 @@ function boot() {
     style: () => { options.easy = !options.easy; game.player.flight.easy = options.easy; }, invert: () => { options.invert = !options.invert; },
     pixels: () => { options.pixels = options.pixels >= 6 ? 0 : options.pixels + 1; resize(); }, sound: () => { options.sound = !options.sound; sound.mute(!options.sound); },
   };
-  input.on.zone = (id) => { if (id.startsWith('visit:')) { const o = game.others.get(+id.slice(6)); if (o) { const near = game.visit(o); show('play'); input.lock(); say(near ? `You are with ${o.name}` : `${o.name} is out of reach. This is the airport nearest to them`); } return true; } if (!act[id]) return false; act[id](); save(options); return true; };
-  input.on.drag = (dx, dy) => hud.chart.drag(dx, dy); input.on.wheel = (d, x, y) => hud.chart.zoom(d, x, y, hud.w, hud.h); input.on.tap = (x, y) => { s.way = hud.chart.world_(x, y, hud.w, hud.h); };
+  input.on.zone = (id) => { if (id.startsWith('d:')) { desk.press(id.slice(2)); return true; } if (id.startsWith('visit:')) { const o = game.others.get(+id.slice(6)); if (o) { const near = game.visit(o); show('play'); input.lock(); say(near ? `You are with ${o.name}` : `${o.name} is out of reach. This is the airport nearest to them`); } return true; } if (!act[id]) return false; act[id](); save(options); return true; };
+  input.on.drag = (dx, dy) => (s.screen === 'desk' ? desk : hud.chart).drag(dx, dy); input.on.wheel = (d, x, y) => (s.screen === 'desk' ? desk.zoom(d) : hud.chart.zoom(d, x, y, hud.w, hud.h)); input.on.tap = (x, y) => { if (s.screen === 'desk') return desk.tap(x, y); s.way = hud.chart.world_(x, y, hud.w, hud.h); };
   input.on.key = (c) => {
     if (s.screen === 'title') { if (c === 'Enter' || c === 'Space') s.finder.state === 'up' ? askName() : start('explore'); return; }
     if (s.screen === 'map') { if (c === 'KeyM' || c === 'Escape' || c === 'KeyP') act.closemap(); return; }
+    if (s.screen === 'desk') { if (c === 'Escape' || c === 'KeyE' || c === 'KeyP') act.resume(); else if (c === 'KeyL') launch(); else desk.key(c); return; } if (view.follow && (c === 'KeyE' || c === 'Space')) return stopRide();
     if (s.screen === 'players' && c === 'Tab') return act.resume();
     if (c === 'KeyP' || c === 'Escape') s.screen === 'play' ? show('pause') : act.resume(); else if (c === 'KeyM') act.openmap(); else if (s.screen !== 'play') return;
     else if (c === 'Enter') openChat(); else if (c === 'Tab') act.players(); else if (c === 'KeyJ') act.joinrace();
@@ -91,16 +97,16 @@ function boot() {
   input.on.blur = () => { if (s.screen === 'play') show('pause'); };
 
   // One frame. Kept separate from the timer so tests can step the game by hand.
-  const IDLE = { x: 0, y: 0, yaw: 0, run: false, jump: false, boost: false, brake: false, gun: false, missile: false };
+  const IDLE = { x: 0, y: 0, yaw: 0, run: false, jump: false, boost: false, brake: false, gun: false, missile: false, lift: 0 };
   function frame(dt) {
-    const live = s.screen === 'play' || s.screen === 'title' || !!net; if (net) net.frame(dt);
+    const live = s.screen === 'play' || s.screen === 'title' || s.screen === 'desk' || !!net; if (net) net.frame(dt);
     if (s.screen === 'title') { const t = view.shared.uTime.value, p = game.player; p.input.x = Math.sin(t * 0.21) * 0.34; p.input.y = Math.sin(t * 0.33) * 0.07 + (150 - p.flight.pos.y) / 260; p.input.throttle = 0.45; game.ride.fuel = 1; }
-    else if (s.screen === 'play') { if (game.flying) { input.readPlane(game.player.input, dt, options.invert, game.ride.flight); const f = game.ride.flight; s.flown = f.landed ? 0 : (s.flown || 0) + dt; if (f.landed) s.autoGear = false; if (!game.seat && s.flown > 1.5 && !s.autoGear && f.pos.y - world.surface(f.pos.x, f.pos.z) > 14) { f.gearDown = false; s.autoGear = true; } } else input.readGround(game.input, dt, game.body);
+    else if (view.follow) { Object.assign(game.input, IDLE, { yaw: game.input.yaw, brake: true }); } else if (s.screen === 'play') { if (game.flying && game.ride.kind === 'heli') { input.readHeli(game.player.input, dt, options.invert); s.flown = game.ride.flight.landed ? 0 : (s.flown || 0) + dt; } else if (game.flying) { input.readPlane(game.player.input, dt, options.invert, game.ride.flight); const f = game.ride.flight; s.flown = f.landed ? 0 : (s.flown || 0) + dt; if (f.landed) s.autoGear = false; if (!game.seat && s.flown > 1.5 && !s.autoGear && f.pos.y - world.surface(f.pos.x, f.pos.z) > 14) { f.gearDown = false; s.autoGear = true; } } else input.readGround(game.input, dt, game.body);
       const r = net?.race; if (s.race && r?.phase === 'count' && !game.airborne) { Object.assign(game.input, { x: 0, y: 0, brake: true, boost: false }); Object.assign(game.player.input, { x: 0, y: 0, boost: false }); }
-      if (s.race && r?.phase === 'go' && !s.done && Math.hypot(gap(r.x - game.body.pos.x), gap(r.z - game.body.pos.z)) < { land: 26, sea: 55, air: 110 }[r.cls]) { s.done = true; net.say({ k: 'finish' }); sound.tick(true); } s.sat = game.ride ? (s.sat || 0) + dt : 0; }
-    else if (net) { Object.assign(game.input, IDLE, { yaw: game.input.yaw, brake: true }); Object.assign(game.player.input, IDLE); }
+      if (s.race && r?.phase === 'go' && !s.done && Math.hypot(gap(r.x - game.body.pos.x), gap(r.z - game.body.pos.z)) < { land: 26, sea: 55, air: 110, heli: 60 }[r.cls]) { s.done = true; net.say({ k: 'finish' }); sound.tick(true); } s.sat = game.ride ? (s.sat || 0) + dt : 0; }
+    else if (net || s.screen === 'desk') { Object.assign(game.input, IDLE, { yaw: game.input.yaw, brake: true }); Object.assign(game.player.input, IDLE); }
     if (live) game.update(dt); if (game.turned) { input.eye.yaw += game.turned; game.turned = 0; } if (net) net.send(document.hidden);
-    for (const e of game.events) { if (e.type === 'enter') { s.sat = 0; s.flown = 0; s.autoGear = false; input.eye.yaw = e.ride.heading; input.eye.idle = 9; input.aim.x = input.aim.y = 0; if (s.screen === 'play' && e.ride.spec.plane) input.mode = 'keys'; input.throttle = 0.6; } if (e.type === 'kill' && net && e.pilot === game.player) game.player.kills = net.card?.kills || 0; if (e.type === 'leave' || e.type === 'bail' || e.type === 'respawn') input.eye.yaw = game.body.heading; if (e.type === 'respawn') input.eye.pitch = -0.14; if (e.type === 'full') say('Tank full'); if (e.type === 'touchdown') say('Nice landing'); }
+    for (const e of game.events) { if (e.type === 'launch' && e.shot.mine) { view.follow = e.shot; e.shot.gone = 0; if (s.screen === 'desk') { show('play'); input.lock(); } } if (e.type === 'lift') { input.eye.yaw = game.person.heading; input.eye.pitch = -0.14; say(e.down ? 'Missile base' : 'Back outside'); } if (e.type === 'fit' && e.done) say('The missile is complete'); if (e.type === 'enter') { s.sat = 0; s.flown = 0; s.autoGear = false; input.eye.yaw = e.ride.heading; input.eye.idle = 9; input.aim.x = input.aim.y = 0; if (s.screen === 'play' && e.ride.spec.plane && e.ride.kind !== 'heli') input.mode = 'keys'; input.throttle = 0.6; } if (e.type === 'kill' && net && e.pilot === game.player) game.player.kills = net.card?.kills || 0; if (e.type === 'leave' || e.type === 'bail' || e.type === 'respawn') input.eye.yaw = game.body.heading; if (e.type === 'respawn') input.eye.pitch = -0.14; if (e.type === 'full') say('Tank full'); if (e.type === 'touchdown') say('Nice landing'); }
     if (s.way && !s.race && Math.hypot(gap(game.body.pos.x - s.way.x), gap(game.body.pos.z - s.way.z)) < 14) { s.way = null; say('You are here'); }
     view.events(game.events); hud.events(game.events, game.player); sound.events(game.events, game.player); game.events.length = 0;
     if (s.screen === 'play') sound.engine(game, dt);
@@ -118,7 +124,7 @@ function boot() {
     if (++seen > 40 && !options.pixels) { slow = slow * 0.97 + dt * 0.03; if (slow > 0.027 && view.h > 190 && s.auto < 3) { s.auto++; slow = 0; seen = 0; resize(); } }
   }
   overlay.style.cursor = 'default'; input.menu = true; resize(); $('loading').remove(); requestAnimationFrame(loop);
-  window.planeGame = { get net() { return net; }, s, frame, input, resize, stop() { s.stop = true; } };
+  window.planeGame = { desk, get net() { return net; }, s, frame, input, resize, stop() { s.stop = true; } };
 }
 
 // Let the "building" message appear before the heavy work starts.

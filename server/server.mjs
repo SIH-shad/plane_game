@@ -5,7 +5,7 @@ import { Room, LIMITS } from './room.mjs'; import { PROTOCOL } from '../src/net/
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 const OPEN = /^\/(index\.html|play\.html|(src|vendor)\/[\w./-]+\.js)$/; // only the game's own files can be downloaded
 export async function start(port = 0) {
-  const homes = JSON.parse(await readFile(path.join(root, 'server/vehicles.json'), 'utf8')), rooms = new Map(), cache = new Map(), room = (n) => { let r = rooms.get(n); if (!r) { if (rooms.size >= 10) return null; r = new Room(n, homes); rooms.set(n, r); } return r; };
+  const homes = JSON.parse(await readFile(path.join(root, 'server/vehicles.json'), 'utf8')), sites = JSON.parse(await readFile(path.join(root, 'server/sites.json'), 'utf8')), rooms = new Map(), cache = new Map(), room = (n) => { let r = rooms.get(n); if (!r) { if (rooms.size >= 10) return null; r = new Room(n, homes, sites); rooms.set(n, r); } return r; };
   room('main');
   const server = http.createServer(async (q, r) => {
     let p = '/'; try { p = decodeURIComponent(new URL(q.url, 'http://x').pathname); } catch { /* odd address: treat as the front page */ } if (p === '/') p = '/index.html';

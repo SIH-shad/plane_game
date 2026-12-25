@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { World } from '../src/sim/world.js';
 import { Game } from '../src/sim/game.js';
 import { gap, spot } from '../src/sim/places.js';
+import { at } from '../src/sim/forts.js';
 import { Net } from '../src/net/net.js';
 import { write, read, BYTES, FLAG } from '../src/net/wire.js';
-import { parked } from '../src/sim/parked.js';
+import { parked, sites } from '../src/sim/parked.js';
 import { start } from '../server/server.mjs';
 import { LIMITS } from '../server/room.mjs';
 import { readFile } from 'node:fs/promises';
@@ -18,7 +19,7 @@ const open = []; test.afterEach(async () => { for (const x of open.splice(0)) aw
 class Bot { // a whole game without a screen
   constructor(name) { this.g = new Game(world); this.notes = []; this.chats = []; this.net = new Net(this.g, { note: (s) => this.notes.push(s), chat: (n, c, s) => this.chats.push(`${n}: ${s}`) }); this.name = name; this.think = null; this.worst = 0; }
   async join(port, room = 'main') { const r = await this.net.connect(`ws://localhost:${port}/world`, { name: this.name, color: 1, room }); if (r === 'ok') this.g.online(this.net, this.net.id - 1); return r; }
-  frame(dt) { this.think?.(this.g, this.net); this.net.frame(dt); this.g.update(dt); this.seen = this.g.events.splice(0); for (const e of this.seen) this.on?.(e); this.net.send(); }
+  frame(dt) { this.think?.(this.g, this.net); this.clock = performance.now(); this.net.frame(dt); this.g.update(dt); this.seen = this.g.events.splice(0); for (const e of this.seen) this.on?.(e); this.net.send(); }
   to(v) { const p = v.pos; this.g.person.place(p.x + 2.4, p.y + 0.5, p.z); }
   car(id) { return this.g.vehicles.find((v) => v.id === id); }
   other(b) { return this.g.others.get(b.net.id); }
@@ -33,7 +34,7 @@ test('one update fits in 29 bytes and comes back the same', () => {
     assert.ok(Math.abs(gap(r.x - s.x)) < 0.002 && Math.abs(r.y - s.y) < 0.002 && Math.abs(gap(r.z - s.z)) < 0.002); assert.ok(Math.abs(r.q.reduce((a, v, k) => a + v * s.q[k], 0)) > 0.99999); assert.equal(r.state, 'swim'); assert.equal(r.flags & FLAG.gun, FLAG.gun); assert.ok(Math.abs(r.v[0] - s.v[0]) < 0.02); }
 });
 test('the server list of vehicles matches the world', async () => {
-  const list = JSON.parse(await readFile(new URL('../server/vehicles.json', import.meta.url))); assert.deepEqual(list, parked(new Game(world)), 'run "npm run build" after changing the world'); assert.equal(list.length, 84);
+  const list = JSON.parse(await readFile(new URL('../server/vehicles.json', import.meta.url))); assert.deepEqual(list, parked(new Game(world)), 'run "npm run build" after changing the world'); assert.equal(list.length, 101); assert.deepEqual(JSON.parse(await readFile(new URL('../server/sites.json', import.meta.url))), sites(new Game(world)));
 });
 test('20 players join, number 21 is told the world is full, and one jeep has exactly 4 seats', async () => {
   const { s, bots, end } = await party(20); assert.equal(new Set(bots.map((b) => b.net.name)).size, 20); assert.equal(await new Bot('LATE').join(s.port), 'full'); assert.equal((await (await fetch(`http://localhost:${s.port}/status`)).json()).players, 20);
@@ -47,8 +48,8 @@ test('20 players join, number 21 is told the world is full, and one jeep has exa
 });
 test('friends move smoothly: no jumps, and no more than a blink behind', async () => {
   const { bots: [a, b], end } = await party(2), C = id('car'); a.to(a.car(C)); await run([a, b], 0.4); a.net.sit(a.car(C)); assert.ok(await until([a, b], () => a.g.ride)); a.think = (g) => { g.input.y = 1; g.input.x = 0.25; };
-  await run([a, b], 1.5); let last = null, jump = 0, lag = 0, hist = []; await run([a, b], 3, () => { const p = b.car(C).pos, t = performance.now(); hist.push([t, a.car(C).pos.clone()]); if (last) { const v = far(p, last.p) / ((t - last.t) / 1000), real = Math.abs(a.g.ride.speed); jump = Math.max(jump, Math.abs(v - real)); } last = { p: p.clone(), t }; let best = 1e9, at = t; for (const [ht, hp] of hist) { const d = far(hp, p); if (d < best) { best = d; at = ht; } } lag = Math.max(lag, t - at); });
-  console.log(`driving at ${(a.g.ride.speed * 3.6).toFixed(0)} km/h: speed error ${jump.toFixed(1)} m/s, seen ${lag.toFixed(0)} ms late`); assert.ok(jump < 9, `jumped ${jump}`); assert.ok(lag < 330); await end();
+  await run([a, b], 1.5); let last = null, jump = 0, lag = 0, hist = []; await run([a, b], 3, () => { const p = b.car(C).pos, t = b.clock; hist.push([t, a.car(C).pos.clone()]); if (last) { const real = Math.abs(a.g.ride.speed) * (t - last.t) / 1000; jump = Math.max(jump, Math.abs(far(p, last.p) - real)); } last = { p: p.clone(), t }; let best = 1e9, at = t; for (const [ht, hp] of hist) { const d = far(hp, p); if (d < best) { best = d; at = ht; } } lag = Math.max(lag, t - at); });
+  console.log(`driving at ${(a.g.ride.speed * 3.6).toFixed(0)} km/h: worst step error ${jump.toFixed(2)} m, seen ${lag.toFixed(0)} ms late`); assert.ok(jump < 0.8, `jumped ${jump}`); assert.ok(lag < 330); await end();
 });
 test('trip on the ship: passengers stay on deck while it sails, and others see them there', async () => {
   const { bots: [cap, pas, see], end } = await party(3), all = [cap, pas, see], S = id('ship'); cap.to(cap.car(S)); const sh = pas.car(S); pas.g.person.place(sh.pos.x - Math.sin(sh.heading) * -9, 4.7, sh.pos.z - Math.cos(sh.heading) * 9); await run(all, 0.5); cap.net.sit(cap.car(S)); assert.ok(await until(all, () => cap.g.ride)); assert.ok(pas.g.deck, 'standing on deck'); const from = pas.g.person.pos.clone(), l0 = { ...pas.g.deck };
@@ -63,6 +64,16 @@ test('dogfight between two friends: hit, wreck, score, and the jet comes back', 
 test('driver disconnects: the passenger takes the wheel. Pilot disconnects: the plane is wrecked.', async () => {
   const { s, bots: [a, b, c], end } = await party(3), all = [a, b, c], J = id('jeep'), M = id('mini'); a.to(a.car(J)); b.to(b.car(J)); c.to(c.car(M)); await run(all, 0.4); a.net.sit(a.car(J)); await run(all, 0.2); b.net.sit(b.car(J)); c.net.sit(c.car(M)); assert.ok(await until(all, () => a.g.ride && b.g.ride && c.g.ride)); assert.equal(b.g.seat, 1); a.net.close(); assert.ok(await until([b, c], () => b.g.seat === 0 && !b.car(J).by)); b.think = (g) => { g.input.y = 1; }; const p = b.car(J).pos.clone(); await run([b, c], 1.5); assert.ok(far(b.car(J).pos, p) > 3, 'passenger can drive');
   const f = c.g.ride.flight; f.landed = false; f.pos.y += 200; f.speed = 60; await run([b, c], 0.5); c.net.close(); assert.ok(await until([b], () => !b.car(M).alive)); assert.equal(s.rooms.get('main').people.size, 1); await end();
+});
+test('two friends in one helicopter: fly, shoot rockets, wreck a raft, and everyone sees it', async () => {
+  const { s, bots: [a, b, c], end } = await party(3), all = [a, b, c], H = id('heli', 0); a.to(a.car(H)); b.to(b.car(H)); await run(all, 0.4); a.net.sit(a.car(H)); await run(all, 0.2); b.net.sit(b.car(H)); assert.ok(await until(all, () => a.g.ride && b.g.ride)); assert.equal(b.g.seat, 1);
+  const T = a.g.war.targets.find((t) => t.kind === 'raft'), f = a.g.ride.flight; f.landed = false; f.pos.set(T.x, 60, T.z + 330); f.prevPos.copy(f.pos); f.heading = 0; a.think = (g) => { const f = g.ride?.flight; if (f) Object.assign(g.player.input, { x: 0, y: 0, yaw: 0, lift: 0, missile: true, gun: true, aim: (Math.atan2(8 - f.pos.y, Math.hypot(gap(T.x - f.pos.x), gap(T.z - f.pos.z))) + 0.05) / 0.62 }); };
+  c.g.person.place(T.x + 60, 1, T.z + 60); let rockets = 0; c.on = (e) => { if (e.type === 'rocket') rockets++; }; assert.ok(await until(all, () => !a.g.war.targets[T.id - 1].alive, 25), `raft hp ${a.g.war.targets[T.id - 1].hp}`); await run(all, 0.4); for (const x of [b, c]) assert.equal(x.g.war.targets[T.id - 1].alive, false); assert.ok(rockets >= 4, `saw ${rockets} rockets`); assert.ok(far(b.car(H).pos, a.car(H).pos) < 12); const late = new Bot('LATE'); assert.equal(await late.join(s.port), 'ok'); assert.equal(late.g.war.targets[T.id - 1].alive, false); late.net.close(); await end();
+});
+test('friends build one missile together, launch it, and it lands in the same place for everyone', async () => {
+  const { bots: [a, b, c], end } = await party(3), all = [a, b, c], F = a.g.war.forts[2], q = at(F.f, -1, 1.5); for (const x of [a, b]) x.g.person.place(q.x, F.f.floor, q.z); await run(all, 0.4);
+  const put = async (x, n) => { x.g.person.carry = n + 1; x.g.war.fit(x.g.war.forts[2]); await run(all, 0.25); }; await put(a, 0); await put(b, 1); await put(a, 3); assert.equal(c.g.war.forts[2].parts, 2, 'wrong order is refused'); a.g.person.carry = 3; await run(all, 0.5); assert.equal(b.other(a).carry, 3, 'the friend sees what you carry'); await put(a, 2); await put(b, 3); for (const x of all) assert.equal(x.g.war.forts[2].parts, 4);
+  c.g.war.launch(c.g.war.forts[2], { az: 0, el: 45, v: 60 }, null); await run(all, 0.3); assert.equal(a.g.war.flying.length, 0, 'nobody can launch from far away'); const T = a.g.war.targets.find((t) => t.fort === 2), land = {}; for (const x of all) x.on = (e) => { if (e.type === 'impact') land[x.name] = e.pos.clone(); }; assert.ok(a.g.war.launch(a.g.war.forts[2], { az: 33, el: 40, v: 62 }, { x: T.x, z: T.z })); assert.ok(await until(all, () => a.g.war.flying.length === 1 && c.g.war.flying.length === 1)); assert.equal(b.g.war.forts[2].parts, 0); assert.ok(await until(all, () => land.P0 && land.P1 && land.P2, 20)); assert.ok(far(land.P0, land.P1) < 3 && far(land.P0, land.P2) < 3); assert.ok(a.g.war.forts[2].shots.length === 1); await end();
 });
 test('race: join, count down together, first one there wins', async () => {
   const { bots, end } = await party(3), C = [id('car', 0), id('jeep', 0), id('car', 0)], [a, b, c] = bots; a.to(a.car(C[0])); b.to(b.car(C[1])); await run(bots, 0.4); a.net.sit(a.car(C[0])); b.net.sit(b.car(C[1])); assert.ok(await until(bots, () => a.g.ride && b.g.ride)); const p = a.g.ride.pos; a.net.say({ k: 'race', x: p.x + 5, z: p.z, label: 'HERE' }); assert.ok(await until(bots, () => b.net.race?.phase === 'lobby')); b.net.say({ k: 'racejoin' }); c.net.say({ k: 'racejoin' }); assert.ok(await until(bots, () => c.net.race?.phase === 'go')); assert.deepEqual(c.net.race.in.sort(), [a.net.id, b.net.id].sort(), 'only people in cars'); b.net.say({ k: 'finish' }); await run(bots, 0.2); a.net.say({ k: 'finish' }); assert.ok(await until(bots, () => c.net.race?.phase === 'over')); assert.equal(c.net.race.done[0].id, b.net.id); assert.equal(b.net.card.wins, 1); await end();

@@ -4,7 +4,9 @@ import { Landscape } from './landscape.js';
 import { JetModel } from './jet.js';
 import { PersonModel, VehicleModel, Blob } from './models.js';
 import { Town } from './town.js';
+import { inside } from '../sim/forts.js';
 import { COLORS } from '../config.js';
+import { HeliModel, Bunker, Front, Load } from './war.js';
 import { Ribbons, Trail, Puffs } from './effects.js';
 
 export const VIEWS = ['chase', 'cockpit', 'top'];
@@ -22,8 +24,8 @@ export class View {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.6, 12000);
     this.shared = { uTime: { value: 0 }, uPx: { value: 0.004 } };
-    this.land = new Landscape(this.scene, world, this.shared);
-    this.town = new Town(this.scene, world, this.shared);
+    this.outside = new THREE.Group(); this.scene.add(this.outside); this.land = new Landscape(this.outside, world, this.shared);
+    this.town = new Town(this.outside, world, this.shared); this.front = new Front(this.scene, this.shared); this.follow = null; this.under = null;
     this.ribbons = new Ribbons(this.scene, this.shared);
     this.puffs = new Puffs(this.scene, this.shared);
     this.person = new PersonModel(this.shared); this.scene.add(this.person); this.blob = new Blob(this.shared); this.scene.add(this.blob);
@@ -32,6 +34,9 @@ export class View {
   }
 
   setJacket(i) { this.scene.remove(this.person); this.person.dispose(); this.person = new PersonModel(this.shared, COLORS[i]); this.scene.add(this.person); }
+  setChart(chart) { this.bunker = new Bunker(this.scene, this.shared, chart); }
+  // Height of whatever is below you: the ground, or the floor of the room you are in
+  #ground(x, z) { return this.under ? this.under.floor : this.world.ground(x, z); }
   resize(w, h) { this.w = w; this.h = h; this.gl.setSize(w, h, false); this.camera.aspect = w / h; }
   setMode(m) { this.mode = m; this.fresh = true; }
 
@@ -43,8 +48,8 @@ export class View {
   #ride(v) {
     let j = this.rides.get(v.id);
     if (!j) {
-      const jet = v.kind === 'jet', sea = v.spec.sea; j = { model: jet ? new JetModel('you', this.shared) : new VehicleModel(v, this.shared), pos: new THREE.Vector3(), quat: new THREE.Quaternion(), smoke: 0, puff: 0, trails: [], blob: v.spec.land || v.spec.plane ? new Blob(this.shared) : null };
-      if (v.spec.plane) j.trails = [new Trail(), new Trail()]; else if (sea) j.trails = [0, 1].map(() => new Trail(v.kind === 'ship' ? 14 : 3.6, { c: [0.90, 0.96, 0.96], w: v.kind === 'ship' ? 0.9 : 0.22, grow: v.kind === 'ship' ? 0.7 : 0.75, gap: v.kind === 'ship' ? 0.4 : 0.09, flat: true })); else j.trails = [0, 1].map(() => new Trail(7, { c: [0.22, 0.18, 0.28], w: 0.13, gap: 0.05, flat: true }));
+      const jet = v.kind === 'jet', heli = v.kind === 'heli', sea = v.spec.sea; j = { model: heli ? new HeliModel(this.shared) : jet ? new JetModel('you', this.shared) : new VehicleModel(v, this.shared), pos: new THREE.Vector3(), quat: new THREE.Quaternion(), smoke: 0, puff: 0, trails: [], blob: v.spec.land || v.spec.plane ? new Blob(this.shared) : null };
+      if (heli) j.trails = []; else if (v.spec.plane) j.trails = [new Trail(), new Trail()]; else if (sea) j.trails = [0, 1].map(() => new Trail(v.kind === 'ship' ? 14 : 3.6, { c: [0.90, 0.96, 0.96], w: v.kind === 'ship' ? 0.9 : 0.22, grow: v.kind === 'ship' ? 0.7 : 0.75, gap: v.kind === 'ship' ? 0.4 : 0.09, flat: true })); else j.trails = [0, 1].map(() => new Trail(7, { c: [0.22, 0.18, 0.28], w: 0.13, gap: 0.05, flat: true }));
       this.rides.set(v.id, j); this.scene.add(j.model); if (j.blob) this.scene.add(j.blob);
     }
     return j;
@@ -56,6 +61,10 @@ export class View {
         this.puffs.explode(e.pos, 1.7, e.vel); if (e.how === 'splash') this.puffs.splash(e.pos, 5);
         if (!e.pilot.bot) this.shake = 1.4; else { const d = this.camera.position.distanceTo(e.pos); this.shake = Math.max(this.shake, 0.6 * Math.max(0, 1 - d / 900)); }
       }
+      else if (e.type === 'launch') { const d = this.camera.position.distanceTo(e.pos); this.shake = Math.max(this.shake, 1.2 * Math.max(0, 1 - d / 500)); for (let i = 0; i < 26; i++) { const a = i * 0.7; this.puffs.add(0, _v.copy(e.pos).add(_w.set(Math.sin(a) * 2, 1, Math.cos(a) * 2)), _w.set(Math.sin(a) * (8 + i % 5 * 4), 3 + i % 3 * 2, Math.cos(a) * (8 + i % 5 * 4)), 2.5, 5, 3.5, 0.1); } }
+      else if (e.type === 'impact') { const d = this.camera.position.distanceTo(e.pos); this.shake = Math.max(this.shake, 1.3 * Math.max(0, 1 - d / 1500)); this.puffs.explode(e.pos, 2.3); if (e.wet) for (let i = 0; i < 4; i++) this.puffs.splash(_v.copy(e.pos).add(_w.set(Math.random() * 16 - 8, 0, Math.random() * 16 - 8)), 6); else for (let i = 0; i < 14; i++) this.puffs.add(0, _v.copy(e.pos).setY(e.pos.y + i * 3), _w.set(Math.random() * 6 - 3, 6, Math.random() * 6 - 3), 5, 5, 4 + i * 0.2, 0.7); }
+      else if (e.type === 'razed') { this.puffs.explode(e.pos, 2.6); }
+      else if (e.type === 'lift') this.fresh = true;
       else if (e.type === 'boom') this.puffs.explode(e.pos, e.size);
       else if (e.type === 'plop') this.puffs.splash(e.pos, 0.4);
       else if (e.type === 'dust') this.puffs.add(0, e.pos, null, 2, 6, 0.7, 0.35);
@@ -74,6 +83,7 @@ export class View {
     const body = game.body; this.at.lerpVectors(body.prevPos, body.pos, k); if (ride) this.atQ.slerpQuaternions(ride.prevQuat, ride.quat, k);
     for (const p of game.pilots) { if (!p.bot) continue; const j = this.#jet(p), f = p.flight; seen.add(p.id); j.pos.lerpVectors(f.prevPos, f.pos, k); j.quat.slerpQuaternions(f.prevQuat, f.quat, k); j.model.visible = p.alive; }
     for (const [id, j] of this.jets) if (!seen.has(id)) { this.scene.remove(j.model); this.jets.delete(id); }
+    if (this.follow && (!me.alive || this.follow.gone > 3.6)) this.follow = null; this.under = !this.follow && !ride ? game.war.cave(this.at) : null; this.outside.visible = !this.under;
     this.#camera(game, dt, back);
     const cam = this.camera.position, px = this.shared.uPx.value;
 
@@ -83,9 +93,9 @@ export class View {
     for (const v of game.vehicles) {
       const d = Math.hypot(v.pos.x - cam.x, v.pos.z - cam.z), mine = v === ride; if (!v.alive || (!mine && d > (v.kind === 'ship' ? 5500 : v.by ? 6000 : 1600))) continue;
       const j = this.#ride(v); seen.add(v.id); j.pos.lerpVectors(v.prevPos, v.pos, k); j.quat.slerpQuaternions(v.prevQuat, v.quat, k);
-      if (v.spec.plane) { this.#plane(j, v.flight, true, mine ? me.hp : v.hp, mine, dt); if (v.kind === 'mini') j.model.pose(v, dt); }
+      if (v.spec.plane) { this.#plane(j, v.flight, true, mine ? me.hp : v.hp, mine, dt); if (v.kind === 'mini' || v.kind === 'heli') j.model.pose(v, dt); }
       else { j.model.position.copy(j.pos); j.model.quaternion.copy(j.quat); j.model.visible = !(mine && inside && v.kind === 'ship'); j.model.pose(v, dt); this.#tracks(j, v, dt); }
-      if (j.blob) this.#shade(j.blob, j.pos, v.heading, v.spec.plane ? (v.kind === 'jet' ? [9, 16] : [8, 7]) : [2.3, 4.9], v.spec.plane ? !v.flight.landed : v.air);
+      if (j.blob) this.#shade(j.blob, j.pos, v.heading, v.spec.plane ? { jet: [9, 16], mini: [8, 7], heli: [8, 11] }[v.kind] : [2.3, 4.9], v.kind === 'heli' ? false : v.spec.plane ? !v.flight.landed : v.air, v.kind === 'heli' ? 60 : 3.2);
     }
     for (const [id, j] of this.rides) if (!seen.has(id)) { this.scene.remove(j.model); if (j.blob) this.scene.remove(j.blob); this.rides.delete(id); }
     this.#you(game, dt, inside); this.#others(game, dt);
@@ -94,6 +104,8 @@ export class View {
       _v.copy(b.pos).addScaledVector(b.vel, -0.012);
       b.by === me ? this.ribbons.piece(_v, b.pos, 0.2, 0.28, 1, 0.96, 0.72, 1, 1) : this.ribbons.piece(_v, b.pos, 0.2, 0.28, 1, 0.45, 0.25, 1, 1);
     }
+    for (const r of game.rockets) { const L = r.vel.length(); _v.copy(r.pos).addScaledVector(r.vel, -1.8 / L); this.ribbons.piece(_v, r.pos, 0.16, 0.1, 0.95, 0.92, 0.95, 1, 1); this.puffs.add(1, _v, r.vel, 0.55, 0, 0.05); r.puff = (r.puff || 0) + dt * L; let n = 0; while (r.puff > 6 && n++ < 5) { r.puff -= 6; _w.copy(r.pos).addScaledVector(r.vel, -(3 + r.puff) / L); this.puffs.add(0, _w, null, 0.6, 1.5, 0.9); } }
+    this.front.update(game.war, cam, dt, this.puffs, this.ribbons, this.shared.uTime.value);
     for (const m of game.missiles) {
       _w.set(0, 0, 3).applyQuaternion(m.quat); _v.copy(m.pos).add(_w);
       this.ribbons.piece(_v, _w.copy(m.pos).sub(_w), 0.22, 0.14, 1, 1, 1, 1, 1);
@@ -102,13 +114,13 @@ export class View {
       this.puffs.add(1, _v, null, 0.9, 0, 0.05);
     }
     this.ribbons.end(); this.puffs.update(dt);
-    this.land.update(this.camera, cam.y - this.world.surface(cam.x, cam.z)); this.town.update(this.camera);
+    if (!this.under) { this.land.update(this.camera, cam.y - this.world.surface(cam.x, cam.z)); this.town.update(this.camera); } this.bunker?.update(game.war, this.under, cam);
     this.gl.render(this.scene, this.camera);
   }
 
-  #shade(blob, pos, heading, size, high) {
-    const g = this.world.ground(pos.x, pos.z), sn = Math.sin(heading), c = Math.cos(heading), H = (a, b) => this.world.ground(pos.x + sn * a + c * b, pos.z - c * a + sn * b), up = pos.y - g;
-    blob.visible = !high && up < 3.2 && up > -0.6 && pos.y > 0.15; if (!blob.visible) return; blob.position.set(pos.x, Math.max(g, Math.min(pos.y, g + 3)) + 0.07, pos.z); if (up > 2) blob.position.y = g + 0.07; blob.scale.set(size[0], 1, size[1]);
+  #shade(blob, pos, heading, size, high, reach = 3.2) {
+    const g = this.#ground(pos.x, pos.z), sn = Math.sin(heading), c = Math.cos(heading), H = (a, b) => this.#ground(pos.x + sn * a + c * b, pos.z - c * a + sn * b), up = pos.y - g;
+    blob.visible = !high && up < reach && up > -0.6 && (pos.y > 0.15 || !!this.under); if (!blob.visible) return; blob.position.set(pos.x, Math.max(g, Math.min(pos.y, g + 3)) + 0.07, pos.z); if (up > 2) blob.position.y = g + 0.07; blob.scale.set(size[0], 1, size[1]);
     _v.set(-sn * 2, H(-1, 0) - H(1, 0), c * 2).normalize(); _w.set(c * 2, H(0, 1) - H(0, -1), sn * 2).normalize(); _t.crossVectors(_v, _w).normalize(); _w.crossVectors(_t, _v); blob.quaternion.setFromRotationMatrix(M.makeBasis(_w, _t, _v));
   }
 
@@ -118,7 +130,7 @@ export class View {
     m.position.copy(j.pos); m.quaternion.copy(j.quat); m.scale.setScalar(mine || f.landed ? 1 : clamp(1 + (d - 250) / 900, 1, 3)); if (m.dropShadow) { m.pose(f); if (mine || d < 1500) m.dropShadow(this.world, f); }
     if (f.landed) { if (f.speed > 12 && this.world.height(j.pos.x, j.pos.z) < -0.3) { j.smoke += dt; if (j.smoke > 0.05) { j.smoke = 0; this.puffs.add(3, _v.copy(j.pos).setY(0.3), _w.set((Math.random() - 0.5) * 7, 4, (Math.random() - 0.5) * 7), 0.6, 1.5, 0.6); } } for (const t of j.trails) t.points.length = 0; return; }
     const pull = Math.min(1, 0.28 + Math.abs(f.g - 1) * 0.12 + f.boost * 0.4) * (jet ? 1 : 0.5);
-    for (let i = 0; i < 2; i++) { _v.set((i ? 1 : -1) * (jet ? 6.9 : 5.4), jet ? -0.02 : 1.15, jet ? 4 : 0).applyQuaternion(j.quat).add(j.pos); if (!alive) continue; j.trails[i].update(dt, _v, pull); if (out) j.trails[i].draw(this.ribbons, _v); }
+    for (let i = 0; i < j.trails.length; i++) { _v.set((i ? 1 : -1) * (jet ? 6.9 : 5.4), jet ? -0.02 : 1.15, jet ? 4 : 0).applyQuaternion(j.quat).add(j.pos); if (!alive) continue; j.trails[i].update(dt, _v, pull); if (out) j.trails[i].draw(this.ribbons, _v); }
     if (alive && hp < 45) { j.smoke += dt; if (j.smoke > 0.04) { j.smoke = 0; this.puffs.add(0, _v.set(0, 0, 7).applyQuaternion(j.quat).add(j.pos), _w.copy(f.vel).multiplyScalar(0.3), 1.4, 5, 1.6, 0.8); if (hp < 22) this.puffs.add(1, _v, _w, 1.3, 1, 0.3); } }
   }
 
@@ -137,6 +149,9 @@ export class View {
     }
   }
 
+  // The missile part in someone's arms
+  #carry(m, n) { if (!m.load) { if (!n) return; m.load = new Load(this.shared); m.load.position.set(0, 1.22, -0.55); m.load.rotation.y = Math.PI / 2; m.add(m.load); } m.load.show(n); if (n) for (const a of m.arms) { a.u.rotation.x = 0.95; a.l.rotation.x = 0.75; } }
+
   // Sit a figure in a car, jeep or boat. Pilots are hidden behind their canopy.
   #seat(m, p, v, pos, quat, seat, dt) { const at = v.spec.seats?.[seat]; m.visible = !!at; if (!at) return; const tiny = v.kind === 'car'; m.position.set(at[0], at[1] - (tiny ? 0.35 : 0.82), at[2]).applyQuaternion(quat).add(pos); m.quaternion.copy(quat); m.scale.setScalar(tiny ? 0.62 : 0.88); m.pose(p, dt, true); }
 
@@ -147,7 +162,7 @@ export class View {
       let f = this.friends.get(o.id); if (!f) { f = { m: new PersonModel(this.shared, COLORS[o.color] || COLORS[0]), blob: new Blob(this.shared) }; this.friends.set(o.id, f); this.scene.add(f.m, f.blob); }
       f.blob.visible = false; f.m.visible = false; if (!o.seen || (!o.ride && !o.track.length) || o.at.distanceToSquared(cam) > 700 * 700) continue;
       if (o.ride) { const j = this.rides.get(o.ride.id); if (j && !(o.ride === game.ride && this.mode === 'cockpit' && o.seat < 2)) this.#seat(f.m, o, o.ride, j.pos, j.quat, o.seat, dt); continue; }
-      f.m.visible = true; f.m.scale.setScalar(1); f.m.position.copy(o.at); f.m.quaternion.setFromAxisAngle(Y, -o.heading); f.m.pose(o, dt); if (!o.on) this.#shade(f.blob, o.at, 0, [0.85, 0.85], o.state === 'chute' || o.state === 'swim');
+      f.m.visible = true; f.m.scale.setScalar(1); f.m.position.copy(o.at); f.m.quaternion.setFromAxisAngle(Y, -o.heading); f.m.pose(o, dt); this.#carry(f.m, o.carry || 0); if (!o.on) this.#shade(f.blob, o.at, 0, [0.85, 0.85], o.state === 'chute' || o.state === 'swim');
       if (o.state === 'swim' && o.speed > 1 && Math.random() < dt * 8) this.puffs.add(3, _v.copy(o.at).setY(0.1), _w.set(0, 1.6, 0), 0.09, 0.3, 0.45);
     }
   }
@@ -155,24 +170,32 @@ export class View {
   #you(game, dt, inside) {
     const p = game.person, r = game.ride, m = this.person, me = game.player;
     m.visible = me.alive && !inside; this.blob.visible = false; if (!m.visible) return; if (r) return this.#seat(m, p, r, this.at, this.atQ, game.seat, dt);
-    m.scale.setScalar(1); m.position.copy(this.at); m.quaternion.setFromAxisAngle(Y, -p.heading); m.pose(p, dt); this.#shade(this.blob, this.at, 0, [0.85, 0.85], p.state === 'chute' || p.state === 'swim');
+    m.scale.setScalar(1); m.position.copy(this.at); m.quaternion.setFromAxisAngle(Y, -p.heading); m.pose(p, dt); this.#carry(m, p.carry || 0); this.#shade(this.blob, this.at, 0, [0.85, 0.85], p.state === 'chute' || p.state === 'swim');
     this.step = (this.step || 0) + dt; if (p.state === 'swim' && p.speed > 1 && this.step > 0.12) { this.step = 0; this.puffs.add(3, _v.copy(this.at).setY(0.1), _w.set((Math.random() - 0.5) * 1.5, 1.6, (Math.random() - 0.5) * 1.5), 0.09, 0.3, 0.45); } if (p.state === 'run' && this.step > 0.2) { this.step = 0; this.puffs.add(0, _v.copy(this.at).setY(this.at.y + 0.08), _w.set(0, 0.5, 0), 0.1, 0.5, 0.5, 0.2); }
   }
 
   #camera(game, dt, back) {
     const cam = this.camera, me = game.player, ride = game.ride, f = game.flying ? ride.flight : null, body = game.body;
     this.shake = Math.max(0, this.shake - dt * 1.8); let wantFov = 62, nearBy = false;
-    if (!me.alive) {
+    if (this.follow) { // ride along behind a flying missile, then look at where it came down
+      const s = this.follow, p = s.pos, v = s.vel, L = Math.hypot(v.x, v.y, v.z) || 1; nearBy = false; wantFov = 60; if (s.done) s.gone = (s.gone || 0) + dt;
+      if (s.done) { const a = s.gone * 0.25 + Math.atan2(-v.x, -v.z); _v.set(p.x + Math.sin(a) * 190, p.y + 75, p.z + Math.cos(a) * 190); } else if (s.t < 1.6) _v.set(s.from.x - 22, s.from.y + 5, s.from.z + 30); else { const H = Math.hypot(v.x, v.z) || 1; _v.set(p.x - v.x / L * 30 - v.z / H * 15, p.y - v.y / L * 30 + 9, p.z - v.z / L * 30 + v.x / H * 15); }
+      _v.y = Math.max(_v.y, this.world.surface(_v.x, _v.z) + 5); if (s.t < 0.1 || (s.done && s.gone <= dt)) cam.position.copy(_v); else if (s.done || s.t < 2.6) cam.position.lerp(_v, ease(s.done ? 3 : 4, dt)); else cam.position.copy(_v); cam.up.copy(Y); _t.set(p.x + (s.done || s.t < 1.6 ? 0 : v.x / L * 40), p.y + (s.done || s.t < 1.6 ? 4 : v.y / L * 40), p.z + (s.done || s.t < 1.6 ? 0 : v.z / L * 40)); cam.lookAt(_t); this.fresh = true; this.shaken = true;
+    } else if (!me.alive) {
       // Circle slowly around the place it happened.
       this.orbit = (this.orbit || 0) + dt * 0.35;
       _v.copy(this.at).add(_w.set(Math.sin(this.orbit) * 110, 48, Math.cos(this.orbit) * 110)); _v.y = Math.max(_v.y, this.world.surface(_v.x, _v.z) + 25);
       cam.position.lerp(_v, ease(2, dt)); cam.up.copy(Y); cam.lookAt(this.at); wantFov = 55;
-    } else if (this.mode === 'top') {
-      const S = f ? { top: (f.spec.lift > 40 ? 170 : 110) } : SHOT[body.kind], sp = Math.abs(body.speed); _v.set(this.at.x + body.vel.x * 0.28, this.at.y + S.top + sp * (f ? 0.3 : 1.1), this.at.z + body.vel.z * 0.28);
+    } else if (this.mode === 'top' && !this.under) {
+      const S = f ? { top: (f.spec.lift > 40 ? 170 : 110) + (f.spec.heli ? 20 : 0) } : SHOT[body.kind], sp = Math.abs(body.speed); _v.set(this.at.x + body.vel.x * 0.28, this.at.y + S.top + sp * (f ? 0.3 : 1.1), this.at.z + body.vel.z * 0.28);
       if (this.fresh) cam.position.copy(_v); else { cam.position.x += (_v.x - cam.position.x) * ease(8, dt); cam.position.z += (_v.z - cam.position.z) * ease(8, dt); cam.position.y += (_v.y - cam.position.y) * ease(3, dt); }
       cam.quaternion.setFromAxisAngle(X, -Math.PI / 2); wantFov = 52;
     } else if (f) {
-      const jet = f.spec.lift > 40; wantFov = 62 + f.boost * 13 * (jet ? 1 : 0.5) + Math.max(0, f.speed - 200) * 0.03 - f.brake * 4;
+      const heli = !!f.spec.heli, jet = f.spec.lift > 40; if (heli) { // steady camera: turns with the nose and follows the gun, but does not tilt
+        wantFov = 62 + f.boost * 7; _q.setFromAxisAngle(Y, -Math.atan2(Math.sin(f.heading), Math.cos(f.heading))).multiply(_q2.setFromAxisAngle(X, f.aim * 0.6)); if (this.fresh) this.camQ.copy(_q); else this.camQ.slerp(_q, ease(7, dt)); _q2.copy(this.camQ); if (back) _q2.multiply(_q.setFromAxisAngle(Y, -back.x));
+        if (this.mode === 'cockpit') { _v.set(0, 1.25, -3.4).applyQuaternion(this.atQ); cam.position.copy(_v).add(this.at); nearBy = true; wantFov = 70; cam.quaternion.copy(_q2).multiply(_q.setFromAxisAngle(X, -0.04)).multiply(_q.setFromAxisAngle(Z, -f.lean * 0.4)); }
+        else { _v.set(0, 6.4, 21 + f.boost * 3).applyQuaternion(_q2).add(this.at); _v.y = Math.max(_v.y, this.world.surface(_v.x, _v.z) + 1.6); cam.position.copy(_v); cam.quaternion.copy(_q2).multiply(_q.setFromAxisAngle(X, -0.12)); }
+      } else { wantFov = 62 + f.boost * 13 * (jet ? 1 : 0.5) + Math.max(0, f.speed - 200) * 0.03 - f.brake * 4;
       if (this.mode === 'cockpit') {
         cam.position.set(0, jet ? 1.35 : 1.0, jet ? -5.4 : -0.9).applyQuaternion(this.atQ).add(this.at); cam.quaternion.copy(this.atQ); nearBy = true;
         if (back) cam.quaternion.multiply(_q.setFromAxisAngle(Y, -back.x)).multiply(_q2.setFromAxisAngle(X, back.y)); wantFov = 68 + f.boost * 9;
@@ -183,19 +206,20 @@ export class View {
         _q2.copy(this.camQ); if (back) _q2.multiply(_q.setFromAxisAngle(Y, -back.x)).multiply(_q.setFromAxisAngle(X, back.y));
         const far = (jet ? 27 : 17) + f.boost * 4 - f.brake * (f.landed ? 0 : 5); _v.set(0, jet ? 7.6 : 4.8, far).applyQuaternion(_q2).add(this.at); _v.y = Math.max(_v.y, this.world.surface(_v.x, _v.z) + 1.6);
         cam.position.copy(_v); cam.quaternion.copy(_q2).multiply(_q.setFromAxisAngle(X, -0.10));
-      }
+      } }
     } else {
       const S = SHOT[body.kind], e = this.eye; nearBy = true; _q.setFromAxisAngle(Y, -e.yaw).multiply(_q2.setFromAxisAngle(X, e.pitch));
+      const top = this.under && this.under.floor + (inHall(this.under, this.at) ? 6.6 : 3.1);
       if (this.mode === 'cockpit') { _v.set(...S.eye); ride ? _v.applyQuaternion(this.atQ) : _v.applyAxisAngle(Y, -e.yaw); cam.position.copy(_v).add(this.at); if (body.state === 'swim') cam.position.y = Math.max(cam.position.y, 0.35); cam.quaternion.copy(_q); wantFov = 70; }
       else {
         const sp = Math.abs(body.speed); wantFov = 62 + (ride ? Math.min(14, sp * 0.26) : body.state === 'run' ? 4 : 0); _t.copy(this.at); _t.y += S.up + (body.state === 'swim' ? 0.6 : 0); if (!ride) { _w.set(0.42, 0, 0).applyAxisAngle(Y, -e.yaw); _t.add(_w); }
         const want = S.far * (body.state === 'chute' ? 2.4 : 1) + (ride ? sp * 0.05 : 0); _w.set(0, 0.12, 1).applyQuaternion(_q); let far = want;
         // Come closer when a hill or a wall is in the way
-        for (let i = 1; i <= 8; i++) { const d = want * i / 8; _v.copy(_t).addScaledVector(_w, d); if (_v.y < this.world.ground(_v.x, _v.z) + 0.35) { far = Math.min(far, d); _w.y = Math.max(_w.y, (this.world.ground(_v.x, _v.z) + 0.4 - _t.y) / d); } const y0 = _v.x, z0 = _v.z; if (body.kind !== 'ship' && game.solids.push(_v, 0.25, 0.3, 0, game.ride?.hull?.[0] || game.deck?.v.hull[0], false) > 0) { far = Math.max(0.8, want * (i - 1) / 8); break; } _v.x = y0; _v.z = z0; }
-        this.pull = this.fresh ? far : this.pull + (far - this.pull) * ease(far < this.pull ? 18 : 4, dt); cam.position.copy(_t).addScaledVector(_w, this.pull); cam.position.y = Math.max(cam.position.y, this.world.ground(cam.position.x, cam.position.z) + 0.35); cam.quaternion.copy(_q);
+        for (let i = 1; i <= 8; i++) { const d = want * i / 8; _v.copy(_t).addScaledVector(_w, d); if (_v.y < this.#ground(_v.x, _v.z) + 0.35) { far = Math.min(far, d); _w.y = Math.max(_w.y, (this.#ground(_v.x, _v.z) + 0.4 - _t.y) / d); } const y0 = _v.x, z0 = _v.z; if (body.kind !== 'ship' && game.solids.push(_v, 0.25, 0.3, 0, game.ride?.hull?.[0] || game.deck?.v.hull[0], false) > 0) { far = Math.max(0.8, want * (i - 1) / 8); break; } _v.x = y0; _v.z = z0; }
+        this.pull = this.fresh ? far : this.pull + (far - this.pull) * ease(far < this.pull ? 18 : 4, dt); cam.position.copy(_t).addScaledVector(_w, this.pull); cam.position.y = Math.max(cam.position.y, this.#ground(cam.position.x, cam.position.z) + 0.35); if (top) cam.position.y = Math.min(cam.position.y, top); cam.quaternion.copy(_q);
       }
     }
-    this.fresh = false;
+    if (!this.follow) this.fresh = false;
     const rumble = this.shake + (f ? f.boost * 0.05 : 0) * (me.alive ? 1 : 0);
     if (rumble > 0.001) { const t = this.shared.uTime.value; cam.quaternion.multiply(_q.setFromAxisAngle(X, Math.sin(t * 47) * 0.02 * rumble)).multiply(_q.setFromAxisAngle(Z, Math.sin(t * 39 + 1) * 0.026 * rumble)); }
     this.fov += (wantFov - this.fov) * ease(3.5, dt);
@@ -211,4 +235,4 @@ export class View {
     return { x, y, behind, on: !behind && x > 4 && y > 4 && x < this.w - 4 && y < this.h - 4 };
   }
 }
-const M = new THREE.Matrix4();
+const M = new THREE.Matrix4(), inHall = (f, p) => { const q = inside(f, p.x, p.z); return q.z > -8 && q.z < 12; };

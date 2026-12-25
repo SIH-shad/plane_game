@@ -2,7 +2,7 @@
 
 A pixel-art open world that runs in the browser. Walk, swim, drive, sail and fly around autumn islands at sunset, alone or with up to 20 friends in one shared world.
 
-**Version 0.3**: online multiplayer.
+**Version 0.4**: fighter helicopters and underground missile bases.
 
 **Play:** <https://sih-shad.github.io/plane_game/>
 
@@ -14,10 +14,11 @@ A pixel-art open world that runs in the browser. Walk, swim, drive, sail and fly
 
 ## Playing together
 
-- Everyone shares the same 84 vehicles. If a friend takes the ship, it is gone from the port for everyone.
-- Get in next to a friend: cars, jeeps and speedboats have 4 seats, mini planes have 2. On the ship, walk around on deck while someone sails it.
-- **Dogfights:** two friends in jets in the air can shoot each other down. People on foot, in cars, boats or mini planes cannot be shot.
+- Everyone shares the same 101 vehicles. If a friend takes the ship, it is gone from the port for everyone.
+- Get in next to a friend: cars, jeeps and speedboats have 4 seats, mini planes and helicopters have 2. On the ship, walk around on deck while someone sails it.
+- **Dogfights:** friends in jets and helicopters in the air can shoot each other down. People on foot, in cars, boats or mini planes cannot be shot.
 - **Races:** sit in any vehicle, open the menu (P) and choose **Start a race**. Set a marker on the map first to choose the finish. Friends in the same kind of vehicle press J to join.
+- **Missiles:** friends in the same base build one missile together, each carrying a part. Everyone sees the launch and where it lands. Missiles only destroy practice targets and radars, never people or vehicles.
 - Wrecks return to their airport or town after two and a half minutes. Vehicles left alone for eight minutes go home too.
 - **Private world:** add a name to the link, such as `https://sih-shad.github.io/plane_game/#our-gang`. Only people with that link meet there.
 
@@ -31,11 +32,30 @@ GitHub Pages serves the game. A small server on [Render](https://render.com) kee
 
 On the free plan the server sleeps after 15 quiet minutes, and the first visitor waits about a minute. It includes 5 GB of outgoing data a month. In our tests, 20 people standing together used about 0.4 GB an hour, and small groups use far less.
 
+## Missile bases
+
+There are four, marked with a rocket on the map. Each has two helicopters on top.
+
+1. **Go down.** Walk to the bunker door and press E.
+2. **Build.** Carry the four parts from the shelves to the yellow stand, in order: engine, fuel tank, guidance box, nose cone.
+3. **Measure.** At the launch desk under the big map, click a target. The ruler gives distance and direction. Turn the ruler off to get only metres east and north, and work out the rest yourself.
+4. **Calculate.** Pick an angle and read S and T from the table on the desk.
+   - `speed = √(distance × 10 ÷ S)`
+   - `time = speed × T`
+   - The wind carries the missile `wind × time` metres. Aim that far the other way.
+5. **Launch.** Type direction, angle and speed, press L, and follow it down. The desk tells you how far you missed, so you can correct the next one.
+
+Example: a target 1,614 m away at 55° has S = 0.94, so speed = √(16,140 ÷ 0.94) = 131 m/s and time = 131 × 0.16 = 21 s. A wind of 6 m/s moves it about 126 m.
+
+Within 45 m the target is destroyed, within 95 m it is damaged. Targets come back after 3 minutes. Destroy a base's radar and nobody can launch from it until it is repaired. Helicopter rockets and guns work on targets too. The numbers are game physics: gravity is a round 10 and there is no air drag.
+
 ## What is in the world
 
 - 5 airports with runways, hangars, jets, mini planes and cars
+- 4 underground missile bases, 6 rafts, 2 old huts and 4 radars to aim at
+- 13 fighter helicopters, at every airport and missile base
 - 7 towns with houses and shops, each with a port, speedboats, a ship and a float plane
-- Roads and bridges that join them, and 25 petrol stations
+- Roads and bridges that join them, and 26 petrol stations
 - Rivers, sea, beaches, forests and mountains you can swim in, drive over and climb
 
 The world is 16 km across and wraps round, so you never reach an edge.
@@ -73,11 +93,28 @@ The world is 16 km across and wraps round, so you never reach an edge.
 | Look behind | Hold V | Right stick | |
 | Easy or pro flying | T | | |
 
-**To land:** press L, line up with the green runway marks, and let go. Near the ground the plane settles by itself. Then hold S to stop.
+### Helicopter
+
+| Action | Keyboard and mouse | Gamepad | Phone |
+|---|---|---|---|
+| Up, down | Space, X | RT, LT | UP, DOWN |
+| Forward, back | W, S | Left stick | Left thumb |
+| Turn | Mouse, or A and D | Right stick | Left thumb |
+| Sideways | Q, R | Left stick | |
+| Aim the gun up and down | Mouse | Right stick | |
+| Faster | Shift | Left stick press | FAST |
+| Guns | Left click or G | A or RB | GUN |
+| Rockets | Right click or F | B or LB | RKT |
+
+Let go of everything and it hovers. Hold X over flat ground to land.
+
+### Landing a plane
+
+Press L, line up with the green runway marks, and let go. Near the ground the plane settles by itself. Then hold S to stop.
 
 ### Fuel
 
-Stop at the right place and the tank fills by itself: airports for planes and cars, petrol stations for cars, ports for boats, ships and float planes. Airports also repair jets and reload missiles.
+Stop at the right place and the tank fills by itself: airports for planes and cars, petrol stations for cars, ports for boats, ships and float planes. Airports also repair jets and reload missiles. Helicopters refuel at airports and missile bases.
 
 ## Where things are
 
@@ -89,17 +126,19 @@ src/input.js            mouse, keyboard, gamepad, touch
 src/audio.js            sound, generated in code
 src/config.js           address of the shared world, jacket colours
 src/net/                talking to the server, and the 29-byte update format
-server/                 the shared world: seats, wrecks, races, chat
+server/                 the shared world: seats, wrecks, races, chat, missiles
 render.yaml             tells Render how to run the server
 src/sim/world.js        islands, rivers, mountains, forests (same seed = same world)
 src/sim/places.js       airports, towns, ports, roads, bridges, petrol stations
 src/sim/person.js       walking, swimming, parachute: tune the numbers in FOOT
 src/sim/drive.js        cars, boats, ship: tune the numbers in KINDS
 src/sim/flight.js       jet and mini plane: tune JET and MINI
+src/sim/heli.js         helicopter: tune the numbers in HELI
+src/sim/forts.js        missile bases, targets, wind and the missile's flight
 src/sim/solid.js        what you can stand on and bump into
 src/sim/game.js         getting in and out, fuel, weapons, damage, enemy pilots
 src/render/             sky, sea, land, trees, models, buildings, effects, cameras
-src/ui/                 HUD, map, cockpit, pixel font
+src/ui/                 HUD, map, launch desk, cockpit, pixel font
 tests/                  "npm test" flies, drives, sails and swims by itself
 ```
 
@@ -112,9 +151,10 @@ After changing anything in the world, run `npm run build`. It also refreshes the
 - [x] 0.1 Flight, three cameras, guns, missiles, enemy pilots
 - [x] 0.2 Open world: on foot, cars, boats, ship, mini plane, airports, towns, roads, fuel, map
 - [x] 0.3 Online: one shared world for 20, passengers, chat, dogfights, races
-- [ ] 0.4 Real day and night, a home for everyone, invites, and a database that remembers
-- [ ] 0.5 The big ship: pool, kitchen, fishing, cabins, table tennis
-- [ ] 0.6 People and traffic in the towns
+- [x] 0.4 Fighter helicopters, underground missile bases, launch desk with real sums
+- [ ] 0.5 Real day and night, a home for everyone, invites, and a database that remembers
+- [ ] 0.6 The big ship: pool, kitchen, fishing, cabins, table tennis
+- [ ] 0.7 People and traffic in the towns
 
 ## Credits
 

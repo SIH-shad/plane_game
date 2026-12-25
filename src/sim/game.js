@@ -8,14 +8,17 @@ import { Craft, KINDS } from './drive.js';
 import { Solids } from './solid.js';
 import { gap, spot, local } from './places.js';
 import { SIZE } from './grid.js';
+import { Heli, HELI } from './heli.js';
+import { War, at as fortSpot } from './forts.js';
 
 export const RULES = {
   gunRate: 18, bulletSpeed: 950, bulletLife: 1.5, bulletDamage: 8, bulletRadius: 9,
   missileMax: 4, missileReload: 7, missileSpeed: 560, missileTurn: 1.7, missileLife: 9,
   lockRange: 3200, lockCone: 0.30, lockTime: 1.1,
   enemies: 3, respawn: 3.2,
+  rockets: 14, rocketRate: 4, rocketSpeed: 230, rocketLife: 5, rocketReload: 2.5, rocketHurt: 45,
 };
-const STEP = 1 / 120, STILL = { x: 0, y: 0, yaw: 0, throttle: 0, run: false, jump: false, brake: false, boost: false }, PARK = { ...STILL, brake: true };
+const STEP = 1 / 120, STILL = { x: 0, y: 0, yaw: 0, throttle: 0, run: false, jump: false, brake: false, boost: false, lift: 0, aim: 0 }, PARK = { ...STILL, brake: true };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const _a = new Vector3(), _b = new Vector3(), _c = new Vector3(), _f = new Vector3();
@@ -35,10 +38,11 @@ export class Pilot {
 }
 
 // A plane you can walk up to. The flying itself is in flight.js.
-const PLANES = { jet: { label: 'JET', spec: JET, reach: 8, tank: JET.tank, fuel: 'air', plane: true }, mini: { label: 'MINI PLANE', spec: MINI, reach: 7, tank: MINI.tank, fuel: 'air', plane: true } };
+export const FIGHTERS = new Set(['jet', 'heli']); // only these can shoot and be shot
+const PLANES = { heli: { label: 'HELICOPTER', spec: HELI, reach: 7.5, tank: HELI.tank, fuel: 'air', plane: true }, jet: { label: 'JET', spec: JET, reach: 8, tank: JET.tank, fuel: 'air', plane: true }, mini: { label: 'MINI PLANE', spec: MINI, reach: 7, tank: MINI.tank, fuel: 'air', plane: true } };
 export class Plane {
   constructor(kind, x, y, z, heading, flying = false) { this.kind = kind; this.spec = PLANES[kind]; this.home = { x, y, z, heading }; this.temp = flying; this.reset(flying); }
-  reset(flying = false) { const h = this.home, s = this.spec.spec; this.flight = new Flight(h.x, h.y + (flying ? 0 : s.wheels), h.z, h.heading, s, !flying); this.fuel = 1; this.hp = 100; this.alive = true; this.idle = 0; this.bump = 0; }
+  reset(flying = false) { const h = this.home, s = this.spec.spec; this.flight = new (s.heli ? Heli : Flight)(h.x, h.y + (flying ? 0 : s.wheels), h.z, h.heading, s, !flying); this.fuel = 1; this.hp = 100; this.alive = true; this.idle = 0; this.bump = 0; }
   get pos() { return this.flight.pos; } get prevPos() { return this.flight.prevPos; } get quat() { return this.flight.quat; } get prevQuat() { return this.flight.prevQuat; }
   get vel() { return this.flight.vel; } get speed() { return this.flight.speed; } get heading() { return this.flight.heading; }
 }
@@ -48,7 +52,7 @@ const NAMES = ['VIPER', 'RAVEN', 'COBRA', 'GHOST', 'TALON', 'EMBER', 'ONYX', 'HA
 export class Game {
   constructor(world) {
     this.world = world; this.solids = new Solids(world);
-    this.pilots = []; this.bullets = []; this.missiles = []; this.events = [];
+    this.pilots = []; this.bullets = []; this.missiles = []; this.rockets = []; this.events = []; this.war = new War(this);
     this.time = 0; this.left = 0; this.mode = 'title'; this.hunted = false; this.fighting = false;
     this.input = { x: 0, y: 0, run: false, jump: false, brake: false, boost: false, yaw: 0 }; // hands and feet; planes use player.input
     this.#park();
@@ -69,12 +73,15 @@ export class Game {
     }
     for (const [n, t] of P.towns.entries()) for (const [k, u0, v] of [['car', -50, 7.6], ['jeep', 62, -7.6], ['car', 100, 91.6]]) { let u = u0; for (let i = 0; i < 14 && gapTo(this.world, spot(t, u, v)) < 6.8; i++) u += 6; const p = spot(t, u, v), c = new Craft(k, p.x, g(p), p.z, t.heading + (v < 0 ? Math.PI : 0)); c.paint = n + (v > 9 ? 3 : 0); V.push(c); }
     for (const p of P.ports) { for (const [k, u, v, a] of [['boat', 48, 9, 0], ['boat', 66, -9, 0], ['ship', p.long + 40, 0, 0]]) { const q = spot(p, u, v); V.push(new Craft(k, q.x, 0, q.z, p.heading + a)); } const q = spot(p, 32, 12); V.push(new Plane('mini', q.x, 0, q.z, p.heading + 0.6)); }
+    // Newer vehicles go at the end, so the older ones keep their numbers
+    for (const b of P.bases) { const p = spot(b, -94, 38); V.push(new Plane('heli', p.x, b.y, p.z, b.heading - Math.PI / 2)); }
+    for (const f of P.forts) { for (const x of [-16, 16]) { const p = fortSpot(f, x, 14); V.push(new Plane('heli', p.x, f.y, p.z, f.heading)); } const p = fortSpot(f, 24, 0); V.push(new Craft('jeep', p.x, f.y, p.z, f.heading + Math.PI)); }
     V.forEach((v, i) => { v.id = i + 1; }); this.solids.moving = V.flatMap((v) => v.hull || []);
   }
   #air(x, y, z, heading) { const j = new Plane('jet', x, y, z, heading, true); j.id = 1000 + nextId++; this.vehicles.push(j); return j; }
 
   get flying() { return !!this.ride?.spec.plane; }
-  get armed() { return this.ride?.kind === 'jet' && !this.seat; }
+  get armed() { return FIGHTERS.has(this.ride?.kind) && !this.seat; }
   get airborne() { return this.flying && !this.ride.flight.landed; }
   get body() { return this.ride || this.person; } // whatever the camera follows
 
@@ -116,7 +123,7 @@ export class Game {
   }
   enter(v, seat = 0) {
     this.ride = v; this.seat = seat; this.deck = null; v.idle = 0; const me = this.player; if (seat && v.spec.plane) { const easy = me.flight.easy; me.flight = v.flight; me.flight.easy = easy; }
-    if (v.spec.plane && !seat) { v.flight.dead = v.fuel <= 0; const easy = me.flight.easy; me.flight = v.flight; me.flight.easy = easy; me.hp = v.hp; me.missiles = v.kind === 'jet' ? RULES.missileMax : 0; me.lock = 0; me.input = { ...emptyInput(), throttle: 0 }; }
+    if (v.spec.plane && !seat) { v.flight.dead = v.fuel <= 0; const easy = me.flight.easy; me.flight = v.flight; me.flight.easy = easy; me.hp = v.hp; me.missiles = v.kind === 'jet' ? RULES.missileMax : v.kind === 'heli' ? RULES.rockets : 0; this.person.carry = 0; me.lock = 0; me.input = { ...emptyInput(), throttle: 0 }; }
     this.events.push({ type: 'enter', ride: v, seat });
   }
   leave() {
@@ -127,10 +134,10 @@ export class Game {
     let at = null;
     if (v.kind === 'ship') at = [p.x + s * 9, 4.6, p.z - c * 9];
     else if (v.kind === 'boat' || (v.kind === 'mini' && w.height(p.x, p.z) < -0.4)) { for (let r = 2.5; r < 9 && !at; r += 1) for (let a = 0; a < 16 && !at; a++) { const x = p.x + Math.sin(a / 2.546) * r, z = p.z - Math.cos(a / 2.546) * r, f = this.solids.floor(x, 3.2, z, 0.2, true); if (f > 0.1) at = [x, f, z]; } at ||= [p.x - c * 3, -0.6, p.z - s * 3]; }
-    else { const o = v.spec.plane ? (v.kind === 'jet' ? 3.6 : 2.6) : 2.1, x = p.x - c * o, z = p.z - s * o; at = [x, this.solids.floor(x, p.y + 1, z, 1.2), z]; }
+    else { const o = v.spec.plane ? (v.kind === 'mini' ? 2.6 : 3.6) : 2.1, x = p.x - c * o, z = p.z - s * o; at = [x, this.solids.floor(x, p.y + 1, z, 1.2), z]; }
     this.ride = null; this.person.place(...at, v.heading); this.#afterLeave(v, 'leave'); return true;
   }
-  #afterLeave(v, type) { const seat = this.seat; this.seat = 0; this.net?.stand(v, seat); if (v.spec.plane && !seat) { v.hp = this.player.hp; v.flight.stick.x = v.flight.stick.y = 0; if (this.mode === 'explore' || type === 'bail') this.stopFight(); } this.player.hp = 100; this.player.lock = 0; this.player.target = null; this.events.push({ type, ride: v }); }
+  #afterLeave(v, type) { const seat = this.seat; this.seat = 0; this.net?.stand(v, seat); if (v.spec.plane && !seat) { v.hp = this.player.hp; v.flight.stick.x = v.flight.stick.y = 0; if (v.kind === 'heli') v.flight.throttle = v.flight.boost = 0; if (this.mode === 'explore' || type === 'bail') this.stopFight(); } this.player.hp = 100; this.player.lock = 0; this.player.target = null; this.events.push({ type, ride: v }); }
 
   // ---------- fuel ----------
   // Who can fill up here? Airports serve planes and cars, stations serve cars, ports serve boats and float planes.
@@ -138,21 +145,22 @@ export class Game {
     if (!v || Math.abs(v.speed) > 5) return null; const P = this.world.places, p = v.pos;
     if (v.spec.plane && !v.flight.landed) return null;
     if (v.spec.fuel === 'air' || v.spec.fuel === 'car') for (const b of P.bases) { const { u, v: q } = local(b, p.x, p.z); if (Math.abs(u) < 235 && q > -45 && q < 98) return b; }
+    if (v.kind === 'heli' || v.spec.fuel === 'car') for (const f of P.forts) if (Math.hypot(gap(f.x - p.x), gap(f.z - p.z)) < 46) return f;
     if (v.spec.fuel === 'car') for (const s of P.stations) if (Math.hypot(gap(s.x - p.x), gap(s.z - p.z)) < 17) return s;
     if (v.spec.fuel === 'boat' || v.kind === 'mini') for (const s of P.ports) { const q = local(s, p.x, p.z); if (q.u > -20 && q.u < 175 && Math.abs(q.v) < 55) return s; }
     return null;
   }
   nearestFuel(v = this.ride) {
-    const P = this.world.places, p = v.pos, L = v.spec.fuel === 'air' ? (v.kind === 'mini' ? [...P.bases, ...P.ports] : P.bases) : v.spec.fuel === 'car' ? [...P.stations, ...P.bases] : P.ports; let best = null, d = 1e9;
+    const P = this.world.places, p = v.pos, L = v.spec.fuel === 'air' ? (v.kind === 'mini' ? [...P.bases, ...P.ports] : v.kind === 'heli' ? [...P.bases, ...P.forts] : P.bases) : v.spec.fuel === 'car' ? [...P.stations, ...P.bases] : P.ports; let best = null, d = 1e9;
     for (const o of L) { const q = Math.hypot(gap(o.x - p.x), gap(o.z - p.z)); if (q < d) { d = q; best = o; } } return { at: best, d };
   }
-  placeAt(p) { const P = this.world.places; for (const L of [P.ports, P.towns, P.bases]) for (const o of L) if (Math.hypot(gap(o.x - p.x), gap(o.z - p.z)) < o.r) return o; return null; }
+  placeAt(p) { const P = this.world.places; for (const L of [P.forts, P.ports, P.towns, P.bases]) for (const o of L) if (Math.hypot(gap(o.x - p.x), gap(o.z - p.z)) < o.r) return o; return null; }
 
   #burn(v, dt) {
-    let use; if (v.spec.plane) { const f = v.flight, i = this.player.input; use = f.landed ? 0.06 + f.throttle * 0.6 + f.boost : 0.35 + i.throttle + f.boost * 2.6; } else use = Math.abs(v.gas) * (this.input.boost ? 1.8 : 1) + 0.04;
+    let use; if (v.spec.plane) { const f = v.flight, i = this.player.input; use = f.landed ? 0.06 + f.throttle * 0.6 + f.boost : 0.35 + i.throttle + f.boost * (v.kind === 'heli' ? 0.8 : 2.6); } else use = Math.abs(v.gas) * (this.input.boost ? 1.8 : 1) + 0.04;
     const st = this.fuelHere(v), had = v.fuel; if (!st) v.fuel = Math.max(0, v.fuel - use * dt / v.spec.tank); if (had > 0 && !v.fuel) this.events.push({ type: 'dry', ride: v }); if (had > 0.2 && v.fuel <= 0.2) this.events.push({ type: 'lowfuel', ride: v });
     this.filling = st && (v.fuel < 1 || (v.spec.plane && this.player.hp < 99)) ? st : null;
-    if (st) { v.fuel = Math.min(1, v.fuel + dt / 8); if (v.fuel === 1 && had < 1) this.events.push({ type: 'full', ride: v }); if (v.spec.plane) { this.player.hp = Math.min(100, this.player.hp + 12 * dt); if (v.kind === 'jet') this.player.missiles = RULES.missileMax; } else v.hp = Math.min(100, v.hp + 12 * dt); }
+    if (st) { v.fuel = Math.min(1, v.fuel + dt / 8); if (v.fuel === 1 && had < 1) this.events.push({ type: 'full', ride: v }); if (v.spec.plane) { this.player.hp = Math.min(100, this.player.hp + 12 * dt); if (v.kind === 'jet') this.player.missiles = RULES.missileMax; else if (v.kind === 'heli') this.player.missiles = RULES.rockets; } else v.hp = Math.min(100, v.hp + 12 * dt); }
     if (v.spec.plane) v.flight.dead = v.fuel <= 0;
   }
 
@@ -229,7 +237,7 @@ export class Game {
       if (p.bot || this.armed) this.#weapons(p, dt);
     }
     this.#flyBullets(dt);
-    this.#flyMissiles(dt);
+    this.#flyMissiles(dt); this.#flyRockets(dt); this.war.step(dt);
 
     if (!me.alive && me.deadFor > RULES.respawn) { if (this.mode === 'dogfight' && !this.net) this.#respawn(me); else this.rescue(); }
     if (!me.alive && !this.pilots.includes(me)) me.deadFor += dt;
@@ -247,10 +255,10 @@ export class Game {
 
   #weapons(p, dt) {
     p.gunHeat -= dt;
-    const f = p.flight; f.forward(_f);
+    const f = p.flight, heli = !!f.spec.heli; f.forward(_f);
     if (p.input.gun && p.gunHeat <= 0 && !f.landed) {
-      p.gunHeat = (p.bot ? 2 : 1) / RULES.gunRate; p.gunSide *= -1;
-      const from = new Vector3(p.gunSide * 1.7, 0.1, -5).applyQuaternion(f.quat).add(f.pos);
+      p.gunHeat = (p.bot ? 2 : heli ? 1.5 : 1) / RULES.gunRate; p.gunSide *= -1;
+      const from = (heli ? new Vector3(0, -1.2, -5.4) : new Vector3(p.gunSide * 1.7, 0.1, -5)).applyQuaternion(f.quat).add(f.pos);
       const dir = _f.clone();
       // A little help: shots bend toward a target you are nearly on.
       const t = p.target;
@@ -274,7 +282,10 @@ export class Game {
       if (off < 1.1 && score < bestScore) { bestScore = score; best = o; }
     }
     if (best !== p.target) { p.target = best; p.lock = 0; }
-    if (!p.bot) {
+    if (heli) { // unguided rockets, as fast as you hold the button
+      p.lock = 0; p.pod = (p.pod || 0) - dt; if (p.missiles < RULES.rockets) { p.reload += dt; if (p.reload > RULES.rocketReload) { p.reload = 0; p.missiles++; } }
+      if (p.input.missile && p.pod <= 0 && p.missiles > 0 && !f.landed) { p.pod = 1 / RULES.rocketRate; p.missiles--; this.#rocket(p, false); this.net?.say({ k: 'rocket' }); }
+    } else if (!p.bot) {
       let ok = false;
       if (best) {
         _a.copy(best.flight.pos).sub(f.pos); const d = _a.length();
@@ -293,6 +304,16 @@ export class Game {
         this.events.push({ type: 'missile', pilot: p });
       }
       p.missileHeld = p.input.missile;
+    }
+  }
+
+  #rocket(p, ghost) { const f = p.flight, d = f.forward(new Vector3()), side = (p.podSide = -(p.podSide || 1)); this.rockets.push({ pos: new Vector3(side * 2.3, -0.4, -1.5).applyQuaternion(f.quat).add(f.pos), vel: d.multiplyScalar(RULES.rocketSpeed).add(f.vel), life: RULES.rocketLife, by: p, ghost }); this.events.push({ type: 'rocket', pilot: p }); }
+  ghostRocket(p) { this.#rocket(p, true); }
+  #flyRockets(dt) {
+    for (let i = this.rockets.length - 1; i >= 0; i--) {
+      const r = this.rockets[i], p = r.pos; r.vel.y -= 5 * dt; p.addScaledVector(r.vel, dt); r.life -= dt; const g = this.world.surface(p.x, p.z); let t = null, end = r.life <= 0 || p.y < g; if (p.y < g) p.y = g;
+      if (!end) { t = this.war.hitBy(p); if (t) end = true; else if (!r.ghost) for (const o of this.pilots) if (o.alive && o.team !== r.by.team && o.flight.pos.distanceToSquared(p) < 90) { this.#hurt(o, RULES.rocketHurt, r.by, p); end = true; break; } }
+      if (!end) continue; this.rockets.splice(i, 1); this.events.push({ type: 'boom', pos: p.clone(), size: 0.55 }); if (!r.ghost && t && r.by === this.player) this.war.strike(t, 13);
     }
   }
 
@@ -319,6 +340,7 @@ export class Game {
           gone = true; this.#hurt(p, RULES.bulletDamage * (b.by.bot ? 0.7 : 1), b.by, b.pos); break;
         }
       }
+      if (!gone && !b.ghost && b.by === this.player && b.pos.y < 200) { const t = this.war.hitBy(b.pos); if (t) { gone = true; this.war.strike(t, 1.6); this.events.push({ type: 'dust', pos: b.pos.clone() }); } }
       if (gone) this.bullets.splice(i, 1);
     }
   }
@@ -343,7 +365,7 @@ export class Game {
   }
 
   // A friend fires: draw it here. Their own computer decides whether it hits.
-  ghostShot(p) { const f = p.flight; p.gunSide *= -1; const from = new Vector3(p.gunSide * 1.7, 0.1, -5).applyQuaternion(f.quat).add(f.pos); this.bullets.push({ pos: from, prev: from.clone(), vel: f.forward(new Vector3()).multiplyScalar(RULES.bulletSpeed).add(f.vel), life: RULES.bulletLife, by: p, ghost: true }); this.events.push({ type: 'gun', pilot: p }); }
+  ghostShot(p) { const f = p.flight; p.gunSide *= -1; const from = (f.spec.heli ? new Vector3(0, -1.2, -5.4) : new Vector3(p.gunSide * 1.7, 0.1, -5)).applyQuaternion(f.quat).add(f.pos); this.bullets.push({ pos: from, prev: from.clone(), vel: f.forward(new Vector3()).multiplyScalar(RULES.bulletSpeed).add(f.vel), life: RULES.bulletLife, by: p, ghost: true }); this.events.push({ type: 'gun', pilot: p }); }
   ghostMissile(p, target) { const f = p.flight; this.missiles.push({ pos: new Vector3(4, -1.2, 0).applyQuaternion(f.quat).add(f.pos), quat: f.quat.clone(), speed: f.speed + 60, target, life: RULES.missileLife, by: p, age: 0, ghost: true }); this.events.push({ type: 'missile', pilot: p }); }
   // The server says a friend hit you
   struck(by, amount) { if (this.armed && this.airborne && this.player.alive) this.#hurt(this.player, amount, by, this.player.flight.pos); }

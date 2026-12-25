@@ -1,6 +1,6 @@
 // How one moving thing is squeezed into 29 bytes. Used by the game and by the server.
-export const PROTOCOL = 1, BYTES = 29, WORLD = 16384;
-export const FLAG = { boost: 1, brake: 2, gun: 4, gear: 8, landed: 16, dead: 32, air: 64, away: 1024 }; // bits 7..9 hold the walking state
+export const PROTOCOL = 2, BYTES = 29, WORLD = 16384;
+export const FLAG = { boost: 1, brake: 2, gun: 4, gear: 8, landed: 16, dead: 32, air: 64, away: 1024 }; // bits 7..9 hold the walking state, 11..13 the missile part being carried
 export const STATES = ['stand', 'walk', 'run', 'swim', 'fall', 'chute'];
 const wrap = (v) => ((v % WORLD) + WORLD) % WORLD, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const put24 = (d, o, v) => { v = clamp(Math.round(v), 0, 0xffffff); d.setUint16(o, v >> 8); d.setUint8(o + 2, v & 255); }, get24 = (d, o) => (d.getUint16(o) << 8) | d.getUint8(o + 2);

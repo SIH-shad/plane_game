@@ -2,6 +2,7 @@
 // and reshapes the ground so they fit. Everything comes from the world seed.
 import { rng, smooth, mix, clamp } from './noise.js';
 import { N, CELL, SIZE } from './grid.js';
+import { planForts } from './forts.js';
 
 const RIVERS = ['PADMA', 'JAMUNA', 'MEGHNA', 'SURMA', 'TEESTA', 'RUPSHA', 'KARNAPHULI', 'TITAS', 'GORAI', 'BHAIRAB', 'TURAG', 'MADHUMATI'];
 export const gap = (d) => d - SIZE * Math.round(d / SIZE);            // shortest way round the world
@@ -136,6 +137,8 @@ export function plan(world) {
     stations.push({ ...s, heading: a - Math.PI / 2, name: 'ROADSIDE FUEL', y: p.y }); break; } }
   for (const s of stations) { s.kind = 'station'; s.r = 30; s.y ??= H(s.x, s.z); around(s.x, s.z, 62, (i, x, z) => { const d = Math.hypot(x - s.x, z - s.z); h[i] = mix(h[i], s.y, 1 - smooth(27, 60, d)); near[i] = Math.min(near[i], Math.max(0, d - 14)); }); s.y = H(s.x, s.z); }
 
+  const war = planForts(world, { bases, towns, ports, near, around, H, route, lay, nodes, mix, smooth });
+
   // A fine picture of all roads, for drawing and for tyre grip. 255 = middle of a road, 0 = 16 m away.
   const pic = new Uint8Array(RN * RN), RC = SIZE / RN;
   for (const { pts, half } of roads) for (let k = 1; k < pts.length; k++) {
@@ -164,5 +167,6 @@ export function plan(world) {
   for (const s of stations) things.push({ type: 'station', x: s.x, z: s.z, y: s.y, heading: s.heading, seed: r(), site: s });
   for (const p of ports) { things.push({ type: 'dock', x: p.x, z: p.z, y: p.y, heading: p.heading, seed: r(), site: p, long: p.long }); put(p, 'shed', -30, 24, Math.PI, { w: 9, d: 6, h: 5 }); put(p, 'lighthouse', -14, -34, 0); }
 
-  return { bases, towns, ports, stations, roads, things, near, pic, free };
+  things.push(...war.things);
+  return { bases, towns, ports, stations, roads, things, near, pic, free, forts: war.forts, targets: war.targets };
 }

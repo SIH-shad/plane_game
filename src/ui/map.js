@@ -3,11 +3,12 @@ import { text, textWidth, line, ring, disc } from './font.js';
 import { COLORS, BRIGHT } from '../config.js';
 import { SIZE, N } from '../sim/grid.js';
 import { gap, spot, RUNWAY } from '../sim/places.js';
+import { SILO, at } from '../sim/forts.js';
 const W = '#fff7ea', INK = '#1b1530', RED = '#ff5a4d', GOLD = '#ffcb52', DIM = '#cdbfe0', TEAL = '#7fe0e6', GREEN = '#8df0a4';
 
 // Tiny 9x9 pictures: plane, house, anchor, fuel pump
-const ICON = { base: ['....#....', '....#....', '...###...', '.#######.', '#########', '....#....', '....#....', '...###...', '..#.#.#..'], town: ['....#....', '...###...', '..#####..', '.#######.', '#########', '.##...##.', '.##.#.##.', '.##.#.##.', '.##.#.##.'], port: ['....#....', '...#.#...', '....#....', '..#####..', '....#....', '#...#...#', '##..#..##', '.#######.', '...###...'], station: ['#####....', '#...#.#..', '#...#..#.', '#####..##', '#####.#.#', '#####.#.#', '#####.##.', '#####....', '#######..'] };
-const COL = { base: GOLD, town: W, port: TEAL, station: GREEN };
+const ICON = { fort: ['....#....', '...###...', '...###...', '...###...', '...###...', '..#####..', '.##.#.##.', '.#..#..#.', '...###...'], aim: ['..#####..', '.#.....#.', '#..###..#', '#.#...#.#', '#.#.#.#.#', '#.#...#.#', '#..###..#', '.#.....#.', '..#####..'], base: ['....#....', '....#....', '...###...', '.#######.', '#########', '....#....', '....#....', '...###...', '..#.#.#..'], town: ['....#....', '...###...', '..#####..', '.#######.', '#########', '.##...##.', '.##.#.##.', '.##.#.##.', '.##.#.##.'], port: ['....#....', '...#.#...', '....#....', '..#####..', '....#....', '#...#...#', '##..#..##', '.#######.', '...###...'], station: ['#####....', '#...#.#..', '#...#..#.', '#####..##', '#####.#.#', '#####.#.#', '#####.##.', '#####....', '#######..'] };
+const COL = { base: GOLD, town: W, port: TEAL, station: GREEN, fort: '#ff9a4d', aim: RED };
 export function icon(c, kind, x, y, col = COL[kind]) { x = Math.round(x) - 4; y = Math.round(y) - 4; for (const [dx, dy, k] of [[-1, 0, INK], [1, 0, INK], [0, -1, INK], [0, 1, INK], [0, 0, col]]) { c.fillStyle = k; ICON[kind].forEach((r, j) => { for (let i = 0; i < 9; i++) if (r[i] === '#') c.fillRect(x + i + dx, y + j + dy, 1, 1); }); } }
 
 export class Chart {
@@ -32,9 +33,25 @@ export class Chart {
     const fuel = game.ride && game.ride.fuel < 0.35 ? game.nearestFuel().at : null; for (const s of P.stations) if (near) put(s.x, s.z, dot(GREEN)); if (fuel) put(fuel.x, fuel.z, dot(GREEN), true);
     for (const o of game.others.values()) if (o.seen) put(o.at.x, o.at.z, dot(COLORS[o.color]), true);
     for (const p of game.pilots) if (p.bot && p.alive) put(p.flight.pos.x, p.flight.pos.z, dot(p === game.player.target ? GOLD : RED), true);
+    for (const o of P.forts) put(o.x, o.z, dot('#ff9a4d')); for (const t of game.war.targets) if (t.alive) put(t.x, t.z, dot(RED)); for (const m of game.war.flying) put(m.pos.x, m.pos.z, dot(W), true);
     if (way) put(way.x, way.z, (x, y) => { ring(c, x, y, 3, INK); ring(c, x, y, 2, '#ff7ad0'); c.fillStyle = '#ff7ad0'; c.fillRect(x, y, 1, 1); }, true);
     c.fillStyle = INK; c.fillRect(mx - 2, my - 3, 5, 7); c.fillStyle = W; c.fillRect(mx, my - 2, 1, 5); c.fillRect(mx - 1, my, 3, 1);
   }
+
+  // Map on the launch desk and on the wall behind it
+  on([X, Y, w, h], v, x, z) { return [X + w / 2 + gap(x - v.x) * v.k, Y + h / 2 + gap(z - v.z) * v.k]; }
+  desk(c, box, v, F, war, aim, plain) {
+    const [X, Y, w, h] = box, S = SIZE * v.k; c.save(); c.beginPath(); c.rect(X, Y, w, h); c.clip(); const ox = X + w / 2 - ((v.x % SIZE) + SIZE) % SIZE * v.k, oy = Y + h / 2 - ((v.z % SIZE) + SIZE) % SIZE * v.k; c.imageSmoothingEnabled = v.k < 0.06; for (let j = Math.floor((Y - oy) / S); j * S + oy < Y + h; j++) for (let i = Math.floor((X - ox) / S); i * S + ox < X + w; i++) c.drawImage(this.big, i * S + ox, j * S + oy, S, S); c.imageSmoothingEnabled = false;
+    if (!plain) { // one square is one kilometre
+      const p = at(F.f, ...SILO), step = 1000 * v.k, o = this.on(box, v, p.x, p.z); c.fillStyle = 'rgba(27,21,48,.28)'; for (let x = o[0] % step; x < X + w; x += step) if (x > X) c.fillRect(Math.round(x), Y, 1, h); for (let y = o[1] % step; y < Y + h; y += step) if (y > Y) c.fillRect(X, Math.round(y), w, 1); }
+    const P = this.world.places, tag = (s, x, y, col) => { const n = textWidth(s) + 4; c.fillStyle = 'rgba(27,21,48,.75)'; c.fillRect(Math.round(x - n / 2), Math.round(y) + 6, n, 9); text(c, s, x, y + 7, col, 1, 0.5); };
+    for (const b of [...P.bases, ...P.towns]) { const q = this.on(box, v, b.x, b.z); c.fillStyle = INK; c.fillRect(Math.round(q[0]) - 2, Math.round(q[1]) - 2, 4, 4); c.fillStyle = W; c.fillRect(Math.round(q[0]) - 1, Math.round(q[1]) - 1, 2, 2); }
+    for (const t of war.targets) { const q = this.on(box, v, t.x, t.z); if (t.fort === F.f.id) continue; icon(c, 'aim', q[0], q[1], t.alive ? RED : '#8d86a0'); if (!plain) tag(t.name, q[0], q[1], t.alive ? W : DIM); }
+    if (!plain) for (const r of F.shots) { const q = this.on(box, v, r.x, r.z); for (const k of [-1, 0, 1]) line(c, q[0] - 3 + k, q[1] - 3, q[0] + 3 + k, q[1] + 3, k ? INK : GOLD); line(c, q[0] + 3, q[1] - 3, q[0] - 3, q[1] + 3, GOLD); }
+    for (const m of war.flying) { const q = this.on(box, v, m.pos.x, m.pos.z); c.fillStyle = INK; c.fillRect(Math.round(q[0]) - 2, Math.round(q[1]) - 2, 5, 5); c.fillStyle = W; c.fillRect(Math.round(q[0]) - 1, Math.round(q[1]) - 1, 3, 3); }
+    const me = this.on(box, v, F.f.x, F.f.z); icon(c, 'fort', me[0], me[1]); if (aim) { const q = this.on(box, v, aim.x, aim.z); ring(c, q[0], q[1], 7, INK); ring(c, q[0], q[1], 6, '#ff7ad0'); } if (!plain) { text(c, 'N', X + w - 9, Y + 4, W, 1, 0, INK); text(c, 'ONE SQUARE = 1 KM', X + 4, Y + 4, W, 1, 0, INK); } c.restore();
+  }
+  wall(cv, f, war) { const c = cv.getContext('2d'); this.desk(c, [0, 0, cv.width, cv.height], { x: f.x, z: f.z, k: cv.width / SIZE * 1.35 }, war.forts[f.id], war, null, true); }
 
   open(game, w, h) { const p = game.body.pos; this.at = { x: p.x, z: p.z, k: Math.max(w, h) / SIZE * 1.01 }; this.min = this.at.k; }
   zoom(d, x, y, w, h) { const a = this.at, k = Math.min(0.5, Math.max(this.min, a.k * (d > 0 ? 1.35 : 1 / 1.35))), px = (x - w / 2) / a.k, py = (y - h / 2) / a.k; a.x += px - (x - w / 2) / k; a.z += py - (y - h / 2) / k; a.k = k; }
@@ -47,13 +64,14 @@ export class Chart {
     const used = []; const label = (s, x, y, col) => { const n = textWidth(s) + 4; let ty = y + 7; for (const q of used) if (Math.abs(q[0] - x) < (q[2] + n) / 2 && Math.abs(q[1] - ty) < 9) ty = y - 15; used.push([x, ty, n]); c.fillStyle = 'rgba(27,21,48,.72)'; c.fillRect(Math.round(x - n / 2), Math.round(ty) - 1, n, 9); text(c, s, x, ty, col, 1, 0.5); };
     if (k > 0.03) for (const s of P.stations) icon(c, 'station', X(s.x), Y(s.z)); else for (const s of P.stations) { const x = Math.round(X(s.x)), y = Math.round(Y(s.z)); c.fillStyle = INK; c.fillRect(x - 2, y - 2, 4, 4); c.fillStyle = GREEN; c.fillRect(x - 1, y - 1, 2, 2); }
     for (const p of P.ports) icon(c, 'port', X(p.x), Y(p.z)); for (const t of P.towns) { icon(c, 'town', X(t.x), Y(t.z)); } for (const b of P.bases) icon(c, 'base', X(b.x), Y(b.z));
+    for (const t of game.war.targets) icon(c, 'aim', X(t.x), Y(t.z), t.alive ? RED : '#8d86a0'); for (const f of P.forts) icon(c, 'fort', X(f.x), Y(f.z)); for (const f of P.forts) label(f.name, X(f.x), Y(f.z), '#ff9a4d'); if (k > 0.05) for (const t of game.war.targets) label(t.name, X(t.x), Y(t.z), t.alive ? RED : DIM); for (const m of game.war.flying) { const x = Math.round(X(m.pos.x)), y = Math.round(Y(m.pos.z)); c.fillStyle = INK; c.fillRect(x - 2, y - 2, 5, 5); c.fillStyle = W; c.fillRect(x - 1, y - 1, 3, 3); }
     for (const b of P.bases) label(b.name, X(b.x), Y(b.z), GOLD); for (const t of P.towns) label(t.name, X(t.x), Y(t.z), W); if (k > 0.05) for (const p of P.ports) label(p.name, X(p.x), Y(p.z), TEAL);
     for (const p of game.pilots) if (p.bot && p.alive) { c.fillStyle = RED; c.fillRect(Math.round(X(p.flight.pos.x)) - 1, Math.round(Y(p.flight.pos.z)) - 1, 3, 3); }
     for (const o of game.others.values()) if (o.seen) { const x = Math.round(X(o.at.x)), y = Math.round(Y(o.at.z)); c.fillStyle = INK; c.fillRect(x - 3, y - 3, 7, 7); c.fillStyle = COLORS[o.color]; c.fillRect(x - 2, y - 2, 5, 5); label(o.name, x, y, BRIGHT(o.color)); }
     const me = game.body, mx = X(me.pos.x), my = Y(me.pos.z), dir = me.heading;
     if (way) { const x = Math.round(X(way.x)), y = Math.round(Y(way.z)); line(c, mx, my, x, y, '#ff7ad0', 3); ring(c, x, y, 5, INK); ring(c, x, y, 4, '#ff7ad0'); c.fillStyle = '#ff7ad0'; c.fillRect(x - 1, y - 1, 3, 3); }
     for (const [r, col] of [[8, INK], [6, RED]]) { c.fillStyle = col; c.beginPath(); for (const [q, m] of [[0, 1], [2.5, 0.9], [Math.PI, 0.3], [-2.5, 0.9]]) c.lineTo(mx + Math.sin(dir + q) * r * m, my - Math.cos(dir + q) * r * m); c.fill(); }
-    c.fillStyle = 'rgba(27,21,48,.85)'; c.fillRect(0, h - 15, w, 15); const L = [['base', 'AIRPORT'], ['town', 'TOWN'], ['port', 'PORT'], ['station', 'FUEL']]; let x = 8; for (const [i, s] of L) { icon(c, i, x + 4, h - 7); text(c, s, x + 12, h - 11, W); x += textWidth(s) + 24; }
+    c.fillStyle = 'rgba(27,21,48,.85)'; c.fillRect(0, h - 15, w, 15); const L = [['base', 'AIRPORT'], ['town', 'TOWN'], ['port', 'PORT'], ['station', 'FUEL'], ...(w > 480 ? [['fort', 'MISSILE BASE'], ['aim', 'TARGET']] : [])]; let x = 8; for (const [i, s] of L) { icon(c, i, x + 4, h - 7); text(c, s, x + 12, h - 11, W); x += textWidth(s) + 24; }
     const tip = touch ? 'TAP TO SET A MARKER' : 'CLICK: MARKER   DRAG: MOVE   WHEEL: ZOOM   M: CLOSE'; if (x + textWidth(tip) + 8 < w) text(c, tip, w - 8, h - 11, DIM, 1, 1);
     button('closemap', w - 62, 6, 56, 17, 'CLOSE', true); button('zoomin', w - 62, 28, 26, 17, '+'); button('zoomout', w - 32, 28, 26, 17, '-'); if (way) button('clearway', w - 62, 50, 56, 17, 'CLEAR');
   }

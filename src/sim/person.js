@@ -5,15 +5,15 @@ import { clamp, ease, wrapPi } from './noise.js';
 export const FOOT = { walk: 3.6, run: 9.5, swim: 3.4, swimFast: 6, jump: 8.2, gravity: 22, chute: 5.5 };
 
 export class Person {
-  constructor(x, y, z, heading = 0) { this.kind = 'foot'; this.pos = new Vector3(x, y, z); this.prevPos = this.pos.clone(); this.vel = new Vector3(); this.heading = heading; this.stride = 0; this.state = 'stand'; this.air = 0; this.speed = 0; }
+  constructor(x, y, z, heading = 0) { this.kind = 'foot'; this.pos = new Vector3(x, y, z); this.prevPos = this.pos.clone(); this.vel = new Vector3(); this.heading = heading; this.stride = 0; this.state = 'stand'; this.air = 0; this.speed = 0; this.carry = 0; }
   place(x, y, z, heading) { this.pos.set(x, y, z); this.prevPos.copy(this.pos); this.vel.set(0, 0, 0); if (heading !== undefined) this.heading = heading; this.air = 0; this.state = 'stand'; }
 
   // inp: x right, y forward, run, jump, yaw = where the camera looks
   step(dt, inp, solids) {
     const p = this.pos, v = this.vel, w = solids.world; this.prevPos.copy(p);
     const wet = w.height(p.x, p.z) < -1.15 && p.y < 0.35, chute = this.state === 'chute';
-    const len = Math.min(1, Math.hypot(inp.x, inp.y)), a = Math.atan2(inp.x, inp.y) + inp.yaw;
-    let top = wet ? (inp.run ? FOOT.swimFast : FOOT.swim) : inp.run ? FOOT.run : FOOT.walk; if (chute) top = 10;
+    const run = inp.run && !this.carry, len = Math.min(1, Math.hypot(inp.x, inp.y)), a = Math.atan2(inp.x, inp.y) + inp.yaw;
+    let top = wet ? (inp.run ? FOOT.swimFast : FOOT.swim) : run ? FOOT.run : FOOT.walk; if (chute) top = 10;
     if (!wet && !chute && this.air < 0.1) { // hills slow you down, a little
       const up = (w.ground(p.x + Math.sin(a) * 2, p.z - Math.cos(a) * 2) - w.ground(p.x, p.z)) / 2; top *= clamp(1.05 - up * 0.45, 0.42, 1.15); }
     const k = ease(wet ? 3 : chute ? 1.2 : this.air > 0.1 ? 1.6 : 11, dt), sx = Math.sin(a) * len * top, sz = -Math.cos(a) * len * top;

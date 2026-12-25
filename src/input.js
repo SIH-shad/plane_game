@@ -58,6 +58,14 @@ export class Input {
     Object.assign(out, { x, y: invert && !flight.landed ? -y : y, yaw: (o.has('KeyE') ? 1 : 0) - (o.has('KeyQ') ? 1 : 0), boost: o.has('ShiftLeft', 'ShiftRight') || !!h.boost || o.b(7), brake: o.has('KeyX', 'KeyZ') || !!h.brake || o.b(6), gun: o.has('Space') || !!this.btn[0] || !!h.gun || o.b(0) || o.b(5), missile: o.has('KeyF') || !!this.btn[2] || !!h.missile || o.b(1) || o.b(4), throttle: this.throttle });
   }
 
+  // Helicopter: keys move it, the mouse turns it and aims the gun
+  readHeli(out, dt, invert) {
+    const o = this.#common(dt), h = this.held, soft = (v) => { const a = Math.abs(v); return a < 0.1 ? 0 : Math.sign(v) * Math.pow((Math.min(1, a) - 0.1) / 0.9, 1.4); }, pad = !!o.pad && !this.thumb && o.stick; let turn = pad ? 0 : o.x, aim = 0;
+    if (this.touch) aim = 0; else if (pad || o.lx || o.ly) { turn = o.lx || 0; aim = -(o.ly || 0); } else { turn = o.typed && o.x ? o.x : soft(this.aim.x); aim = this.aim.y; }
+    this.look = o.has('KeyV') ? { x: Math.PI, y: 0 } : null; if (this.thumb) { turn = soft(o.x); }
+    Object.assign(out, { x: turn, y: clamp(this.thumb ? soft(o.y) : o.y, -1, 1), yaw: pad ? o.x : (o.has('KeyR') ? 1 : 0) - (o.has('KeyQ') ? 1 : 0), aim: invert ? -aim : aim, lift: (o.has('Space') || h.up || o.b(7) ? 1 : 0) - (o.has('KeyX', 'KeyZ') || h.down || o.b(6) ? 1 : 0), boost: o.has('ShiftLeft', 'ShiftRight') || !!h.boost || o.b(10), gun: !!this.btn[0] || !!h.gun || o.has('KeyG') || o.b(0) || o.b(5), missile: !!this.btn[2] || !!h.missile || o.has('KeyF') || o.b(1) || o.b(4), brake: false, throttle: 0.5 });
+  }
+
   // On foot and in anything with wheels or a hull
   readGround(out, dt, body) {
     const o = this.#common(dt), h = this.held, e = this.eye; this.look = null; e.idle += dt;

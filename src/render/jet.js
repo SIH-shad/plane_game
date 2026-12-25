@@ -137,6 +137,11 @@ export function materials(shared) {
         gl_FragColor=vec4(finish(mix(c,haze(V),clamp(d/9000.,0.,.6))),1.); }` });
   mats = {
     skin: skin(false), plain: skin(true),
+    // Lamp light for rooms underground: no sun, no haze
+    room: new THREE.ShaderMaterial({ uniforms: shared, vertexShader: COMMON + vary + /* glsl */`
+      attribute vec3 color; void main(){ vec4 w=modelMatrix*vec4(position,1.); vN=mat3(modelMatrix)*normal; vC=color; vO=position; vV=w.xyz-cameraPosition; gl_Position=projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: COMMON + vary + /* glsl */`
+      void main(){ vec3 n=normalize(vN); float l=.58+.32*n.y+.10*n.x-.08*n.z-.012*length(vV); l=floor(clamp(l,0.,.999)*6.+(bayer()-.5)*.8)/5.; vec3 c=vC*mix(vec3(.42,.38,.62),vec3(1.16,1.05,.90),clamp(l,0.,1.)); c*=.95+.07*step(.55,vnoise(vO.xz*.9+vO.y*1.1)); gl_FragColor=vec4(c,1.); }` }),
     glow: new THREE.ShaderMaterial({ uniforms: shared, vertexShader: 'attribute vec3 color; varying vec3 vC; void main(){ vC=color; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec3 vC; void main(){ gl_FragColor=vec4(vC,1.); }' }),
     edge: new THREE.ShaderMaterial({ uniforms: shared, side: THREE.BackSide, vertexShader: COMMON + /* glsl */`
       attribute vec3 soft; void main(){ vec4 w=modelMatrix*vec4(position,1.); float d=distance(w.xyz,cameraPosition);

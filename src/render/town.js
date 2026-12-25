@@ -5,6 +5,7 @@ import { Builder, rgb, paintMesh, materials } from './jet.js';
 import { DARK, GLASS, GLINT, WOOD, WHITE, STEEL, RED, YELLOW } from './models.js';
 import { SIZE } from '../sim/grid.js';
 import { gap } from '../sim/places.js';
+import { FORT } from './war.js';
 
 const WALLS = [0xe8d3b0, 0xd9a878, 0xc7cbd8, 0xe3bfae, 0xb9c4a2, 0xd8c79a].map((c) => rgb(c)), ROOFS = [0xa8402f, 0x7a3550, 0x4f5f86, 0xc0672e, 0x5d4a72].map((c) => rgb(c)), LIT = rgb(0xffd88a), CONC = rgb(0xb9b2c2), CONC2 = rgb(0x8d86a0), SHOPS = [0xd8562c, 0x2f8f9e, 0xf2b632, 0x5b8a4a, 0x7a5aa8].map((c) => rgb(c));
 const pick = (L, s) => L[Math.floor(s * 997) % L.length];
@@ -19,7 +20,7 @@ function walls(b, w, d, y0, y1, col, floors, door, seed, cx = 0, cz = 0) {
 }
 const gable = (b, w, d, y, up, col, wall) => { const o = 0.5, L = { r: col.r * 1.18, g: col.g * 1.18, b: col.b * 1.18 }; b.quad([-w - o, y - 0.2, -d - o], [-w - o, y + up, 0], [w + o, y + up, 0], [w + o, y - 0.2, -d - o], L); b.quad([w + o, y - 0.2, d + o], [w + o, y + up, 0], [-w - o, y + up, 0], [-w - o, y - 0.2, d + o], col); b.quad([-w - o, y - 0.2, -d - o], [w + o, y - 0.2, -d - o], [w + o, y - 0.2, d + o], [-w - o, y - 0.2, d + o], DARK); b.tri([-w, y - 0.1, -d], [-w, y - 0.1, d], [-w, y + up - 0.1, 0], wall); b.tri([w, y - 0.1, d], [w, y - 0.1, -d], [w, y + up - 0.1, 0], wall); };
 
-const BUILD = {
+const BUILD = { ...FORT,
   house(b, t) { const c = pick(WALLS, t.seed), r = pick(ROOFS, t.seed * 1.7 + 0.1); walls(b, t.w, t.d, 0, t.h, c, t.h > 4 ? 2 : 1, true, t.seed); gable(b, t.w, t.d, t.h, t.d * 0.62, r, c); b.box(t.w * 0.5, t.h + t.d * 0.5, t.d * 0.3, 0.35, 0.9, 0.35, rgb(0x8a4a45)); },
   shop(b, t) { const c = pick(WALLS, t.seed), s = pick(SHOPS, t.seed * 2.3), n = Math.round((t.h - 0.1) / 3.2); walls(b, t.w, t.d, 0, t.h, c, n, true, t.seed); b.box(0, t.h + 0.35, 0, t.w + 0.2, 0.35, t.d + 0.2, s, CONC2); b.box(0, 3.0, -t.d - 0.7, t.w * 0.92, 0.1, 0.75, s, { r: s.r * 1.15, g: s.g * 1.15, b: s.b * 1.15 }); b.box(t.w * 0.4, t.h + 1.4, 1, 0.9, 0.9, 0.9, STEEL, CONC); },
   shed(b, t) { walls(b, t.w, t.d, 0, t.h, rgb(0xb0583c), 1, true, t.seed); gable(b, t.w, t.d, t.h, 2.6, rgb(0x5d6a8c), rgb(0xb0583c)); },

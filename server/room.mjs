@@ -1,15 +1,16 @@
-// One shared world. The server is the referee: it knows where all 84 vehicles are, who sits
+// One shared world. The server is the referee: it knows where all 101 vehicles are, who sits
 // where, what is wrecked, and who won. Each player's own computer moves their own body and
 // whatever they are driving, so controls never feel laggy, and tells the server the result.
 import { BYTES, PROTOCOL, WORLD, FLAG, read } from '../src/net/wire.js';
 
-export const LIMITS = { players: 20, wreckBack: 150e3, leftBehind: 8 * 60e3, tick: 100, lobby: 12e3, count: 4e3, raceMax: 10 * 60e3 };
-const SEATS = { car: 4, jeep: 4, boat: 4, mini: 2, jet: 1, ship: 1 }, CLASS = { car: 'land', jeep: 'land', boat: 'sea', ship: 'sea', mini: 'air', jet: 'air' };
+export const LIMITS = { players: 20, wreckBack: 150e3, leftBehind: 8 * 60e3, tick: 100, lobby: 12e3, count: 4e3, raceMax: 10 * 60e3, targetBack: 180e3 };
+const SEATS = { car: 4, jeep: 4, boat: 4, mini: 2, jet: 1, ship: 1, heli: 2 }, CLASS = { car: 'land', jeep: 'land', boat: 'sea', ship: 'sea', mini: 'air', jet: 'air', heli: 'heli' }, FLIES = new Set(['mini', 'jet', 'heli']), FIGHTS = new Set(['jet', 'heli']);
 const gap = (d) => d - WORLD * Math.round(d / WORLD), dist = (a, b) => Math.hypot(gap(a.x - b.x), gap(a.z - b.z));
 const num = (v, a, b) => (Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : a), clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, n);
 
 export class Room {
-  constructor(name, homes, clock = Date.now) {
+  constructor(name, homes, sites, clock = Date.now) {
+    this.forts = sites.forts.map((f, id) => ({ ...f, id, parts: 0 })); this.targets = sites.targets.map((t, i) => ({ ...t, id: i + 1, hp: 100, alive: true, back: 0 }));
     this.name = name; this.clock = clock; this.people = new Map(); this.race = null; this.ticks = 0; this.sent = 0;
     this.cars = homes.map((h, i) => ({ id: i + 1, kind: h.kind, home: h })); for (const v of this.cars) this.#home(v);
   }
@@ -19,6 +20,7 @@ export class Room {
 
   send(p, m) { const s = JSON.stringify(m); this.sent += s.length; if (p.ws.readyState === 1) p.ws.send(s); }
   all(m, but) { const s = JSON.stringify(m); for (const p of this.people.values()) if (p !== but && p.ws.readyState === 1) { this.sent += s.length; p.ws.send(s); } }
+  #mark(t) { return { t: t.id, hp: Math.round(t.hp), alive: t.alive, left: t.alive ? 0 : Math.max(0, t.back - this.clock()) }; }
   #show(v) { this.all({ k: 'v', v: this.#pack(v) }); }
 
   join(ws, m) {
@@ -27,7 +29,7 @@ export class Room {
     let id = 1; while (this.people.has(id)) id++; let name = clean(m.name, 14) || 'PILOT', n = 2; const base = name.slice(0, 12), used = new Set([...this.people.values()].map((p) => p.name.toLowerCase())); while (used.has(name.toLowerCase())) name = `${base} ${n++}`;
     const p = { id, ws, name, color: Math.floor(num(m.color, 0, 7)), kills: 0, deaths: 0, wins: 0, buf: null, x: 0, z: 0, ride: 0, seat: 0, heard: this.clock(), news: 0, shown: new Map(), loose: new Map(), talk: 0, hits: 0 };
     this.people.set(id, p);
-    this.send(p, { k: 'welcome', id, name, cars: this.cars.map((v) => this.#pack(v)), people: [...this.people.values()].map((o) => this.#card(o)), race: this.#raceCard(), max: LIMITS.players }); this.all({ k: 'join', p: this.#card(p) }, p); return p;
+    this.send(p, { k: 'welcome', id, name, cars: this.cars.map((v) => this.#pack(v)), people: [...this.people.values()].map((o) => this.#card(o)), race: this.#raceCard(), max: LIMITS.players, forts: this.forts.map((f) => f.parts), targets: this.targets.map((t) => this.#mark(t)) }); this.all({ k: 'join', p: this.#card(p) }, p); return p;
   }
 
   leave(p) {
@@ -47,7 +49,7 @@ export class Room {
       const v = this.cars[b[1] - 1]; if (!v || v.owner !== p.id || v.seats[0] || !v.alive) return; this.#moved(v, s, now); v.buf = Buffer.from(body); v.news = (v.news || 0) + 1;
     }
   }
-  #moved(v, s, now) { v.x = s.x; v.y = s.y; v.z = s.z; v.q = s.q; v.fuel = Math.min(1, s.fuel); v.hp = s.hp; v.idle = now; v.moved = true; v.flying = CLASS[v.kind] === 'air' && !(s.flags & FLAG.landed); }
+  #moved(v, s, now) { v.x = s.x; v.y = s.y; v.z = s.z; v.q = s.q; v.fuel = Math.min(1, s.fuel); v.hp = s.hp; v.idle = now; v.moved = true; v.flying = FLIES.has(v.kind) && !(s.flags & FLAG.landed); }
 
   // Called ten times a second. Close friends get every update, far ones fewer, still ones hardly any.
   tick() {
@@ -63,6 +65,7 @@ export class Room {
   }
   // Nothing is ever lost: wrecks and forgotten vehicles go back to where they belong.
   #tidy(now, P) {
+    for (const t of this.targets) if (!t.alive && now > t.back) { t.alive = true; t.hp = 100; this.all({ k: 'target', ...this.#mark(t) }); }
     for (const v of this.cars) {
       if (!v.alive) { if (now > v.back) { this.#home(v); this.#show(v); } continue; }
       if (v.owner || v.seats.some(Boolean) || !v.moved) continue; if (now - v.idle > LIMITS.leftBehind && !P.some((p) => dist(p, v) < 400)) { this.#home(v); this.#show(v); }
@@ -78,8 +81,13 @@ export class Room {
       case 'stand': { const c = p.ride && this.cars[p.ride - 1]; if (!c) return; if (p.seat === 0) { c.fuel = num(m.fuel, 0, 1); c.hp = num(m.hp, 1, 100); } return this.#stand(p, c); }
       case 'rest': if (v && v.owner === p.id && !v.seats[0] && Array.isArray(m.s) && m.s.length === 9) { const s = m.s.map((n) => num(n, -20000, 20000)); Object.assign(v, { x: s[0], y: s[1], z: s[2], q: s.slice(3, 7), fuel: num(s[7], 0, 1), hp: num(s[8], 1, 100), owner: 0, flying: false, idle: now, moved: true }); this.#show(v); } return;
       case 'wreck': if (v && v.alive && v.owner === p.id) this.#wreck(v, p, m); return;
-      case 'hit': { const o = this.people.get(m.to | 0), c = p.ride && this.cars[p.ride - 1], w = o?.ride && this.cars[o.ride - 1]; if (!o || c?.kind !== 'jet' || w?.kind !== 'jet' || o.seat || dist(p, o) > 5000) return; if (now - (p.window || 0) > 1000) { p.window = now; p.hits = 0; } const dmg = num(m.dmg, 0, 100); if ((p.hits += dmg) > 260) return; return this.send(o, { k: 'hit', by: p.id, dmg }); }
+      case 'hit': { const o = this.people.get(m.to | 0), c = p.ride && this.cars[p.ride - 1], w = o?.ride && this.cars[o.ride - 1]; if (!o || !FIGHTS.has(c?.kind) || !FIGHTS.has(w?.kind) || o.seat || dist(p, o) > 5000) return; if (now - (p.window || 0) > 1000) { p.window = now; p.hits = 0; } const dmg = num(m.dmg, 0, 100); if ((p.hits += dmg) > 260) return; return this.send(o, { k: 'hit', by: p.id, dmg }); }
       case 'missile': { const o = this.people.get(m.to | 0); return this.all({ k: 'missile', by: p.id, to: o ? o.id : 0 }, p); }
+      case 'rocket': return p.ride && this.cars[p.ride - 1].kind === 'heli' && !p.seat ? this.all({ k: 'rocket', by: p.id }, p) : undefined;
+      // ---- missile bases: friends build one missile together ----
+      case 'part': { const f = this.forts[m.f | 0]; if (!f || dist(p, f) > 80) return; if (f.parts < 4 && m.n === f.parts) { f.parts++; this.all({ k: 'fort', f: f.id, parts: f.parts, by: p.id }); } else this.send(p, { k: 'fort', f: f.id, parts: f.parts }); return; }
+      case 'launch': { const f = this.forts[m.f | 0], dish = f && this.targets.find((t) => t.fort === f.id); if (!f || f.parts < 4 || !dish?.alive || dist(p, f) > 80) return this.send(p, { k: 'no', why: 'launch' }); f.parts = 0; p.gunner = now + 130e3; return this.all({ k: 'launch', f: f.id, by: p.id, az: num(m.az, 0, 360), el: num(m.el, 15, 80), v: num(m.v, 60, 400), wx: num(m.wx, -12, 12), wz: num(m.wz, -12, 12) }); }
+      case 'strike': { const t = this.targets[(m.t | 0) - 1], c = p.ride && this.cars[p.ride - 1]; if (!t?.alive || !(now < (p.gunner || 0) || (FIGHTS.has(c?.kind) && dist(p, t) < 3000))) return; if (now - (p.window2 || 0) > 1000) { p.window2 = now; p.strikes = 0; } const d = num(m.dmg, 0, 100); if ((p.strikes += d) > 420) return; const was = Math.ceil(t.hp / 10); t.hp = Math.max(0, t.hp - d); if (!t.hp) { t.alive = false; t.back = now + LIMITS.targetBack; } if (!t.alive || Math.ceil(t.hp / 10) !== was) this.all({ k: 'target', ...this.#mark(t), by: p.id }); return; }
       case 'chat': { const s = clean(m.s, 140); if (!s || now - p.talk < 400) return; p.talk = now; return this.all({ k: 'chat', by: p.id, s }); }
       case 'race': return this.#raceStart(p, m, now);
       case 'racejoin': { const r = this.race; if (r?.phase === 'lobby' && this.#cls(p) === r.cls && !r.in.has(p.id)) { r.in.add(p.id); this.#raceShow(); } return; }

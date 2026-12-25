@@ -2,7 +2,7 @@
 // twenty of these at once.
 import { Vector3, Quaternion } from 'three';
 import { BYTES, PROTOCOL, FLAG, write, read, near } from './wire.js';
-import { Pilot } from '../sim/game.js';
+import { Pilot, FIGHTERS } from '../sim/game.js';
 import { Flight } from '../sim/flight.js';
 
 const DELAY = 180, _q = new Quaternion(), _v = new Vector3(), _u = new Vector3();
@@ -34,6 +34,7 @@ export class Net {
   stand(v, seat) { this.want = 0; if (!seat && v.alive) { v.owner = this.id; this.loose.add(v); } this.say({ k: 'stand', fuel: v.fuel, hp: v.hp }); }
   lost(v, by, how) { this.loose.delete(v); this.say({ k: 'wreck', id: v.id, by: by?.netId || 0, how }); }
   hit(p, dmg) { this.say({ k: 'hit', to: p.netId, dmg }); }
+  strike(t, dmg) { this.owed ||= new Map(); this.owed.set(t.id, (this.owed.get(t.id) || 0) + dmg); }
   missile(p) { this.say({ k: 'missile', to: p?.netId || 0 }); }
   chat(s) { this.say({ k: 'chat', s }); }
 
@@ -43,14 +44,18 @@ export class Net {
     switch (m.k) {
       case 'welcome': {
         const again = this.id !== 0; this.id = m.id; this.max = m.max; this.name = m.name; this.state = 'on'; this.tries = 0; for (const p of m.people) if (p.id !== m.id) this.#meet(p); this.card = m.people.find((p) => p.id === m.id);
-        const mine = again ? g.ride : null; for (const c of m.cars) this.#place(c, mine); this.race = m.race; this.raceAt = this.now() + (m.race?.left || 0); this.loose.clear(); if (mine) { this.want = mine.id; this.say({ k: 'sit', id: mine.id }); this.regain = mine; } this.sent = null; this.on.link?.('on', again); break; }
+        const mine = again ? g.ride : null; for (const c of m.cars) this.#place(c, mine); this.race = m.race; this.raceAt = this.now() + (m.race?.left || 0); this.loose.clear(); if (mine) { this.want = mine.id; this.say({ k: 'sit', id: mine.id }); this.regain = mine; } this.sent = null; m.forts?.forEach((n, i) => { if (g.war.forts[i]) g.war.forts[i].parts = n; }); for (const t of m.targets || []) { const q = g.war.targets[t.t - 1]; q.alive = true; delete t.by; g.war.told(q, t); } this.on.link?.('on', again); break; }
       case 'join': this.#meet(m.p); this.on.note?.(`${m.p.name} joined`); break;
       case 'left': { const o = g.others.get(m.id); if (o) this.on.note?.(`${o.name} left`); this.#gone(m.id); break; }
       case 'v': this.#place(m.v); break;
       case 'seat': if (v) this.#seats(v, m); break;
-      case 'no': this.asked = this.want = 0; if (this.regain) { this.regain = null; g.ride = null; g.seat = 0; g.rescue(); } this.on.note?.({ gone: 'Someone was faster', full: 'No free seat', far: 'Too far away', race: 'A race is already on', norace: 'Get in something first' }[m.why] || 'Not possible', true); break;
+      case 'no': this.asked = this.want = 0; if (this.regain) { this.regain = null; g.ride = null; g.seat = 0; g.rescue(); } this.on.note?.({ gone: 'Someone was faster', full: 'No free seat', far: 'Too far away', race: 'A race is already on', launch: 'The missile is not ready', norace: 'Get in something first' }[m.why] || 'Not possible', true); break;
       case 'hit': { const o = g.others.get(m.by); if (o) g.struck(o.pilot, m.dmg); break; }
-      case 'missile': { const o = g.others.get(m.by), t = m.to === this.id ? g.player : g.others.get(m.to)?.pilot || null; if (o?.ride?.kind === 'jet') g.ghostMissile(o.pilot, t); if (m.to === this.id) this.on.warn?.(); break; }
+      case 'missile': { const o = g.others.get(m.by), t = m.to === this.id ? g.player : g.others.get(m.to)?.pilot || null; if (FIGHTERS.has(o?.ride?.kind)) g.ghostMissile(o.pilot, t); if (m.to === this.id) this.on.warn?.(); break; }
+      case 'rocket': { const o = g.others.get(m.by); if (o?.ride?.kind === 'heli') g.ghostRocket(o.pilot); break; }
+      case 'fort': { const F = g.war.forts[m.f]; F.parts = m.parts; if (m.by && m.by !== this.id) this.on.war?.({ what: 'part', F, by: this.nameOf(m.by) }); break; }
+      case 'launch': { const F = g.war.forts[m.f]; F.parts = 0; const shot = g.war.fire(m, m.by === this.id, m.by); this.on.war?.({ what: 'launch', F, shot, by: this.nameOf(m.by), mine: m.by === this.id }); break; }
+      case 'target': { const t = g.war.targets[m.t - 1], was = t.alive; g.war.told(t, m); if (was && !t.alive && m.by) this.on.war?.({ what: 'razed', t, by: this.nameOf(m.by), mine: m.by === this.id }); break; }
       case 'wreck': this.#wreck(v, m); break;
       case 'chat': { const o = m.by === this.id ? { name: this.name, color: this.me.color } : g.others.get(m.by); if (o) { if (m.by !== this.id) { o.said = m.s; o.saidAt = this.now(); } this.on.chat?.(o.name, o.color, m.s); } break; }
       case 'race': { const was = this.race; this.race = m.r; this.raceAt = this.now() + (m.r?.left || 0); if (m.r?.phase === 'go') this.raceAt = this.now(); this.on.race?.(m.r, was); break; }
@@ -105,7 +110,7 @@ export class Net {
   }
   // Where was this friend DELAY ms ago? Curves between two packets, and guesses ahead for a moment if one is late.
   #sample(track, who, ref, pos, quat, vel) {
-    if (!track?.length) return null; const t = this.now() - who.shift - DELAY; let i = track.length - 1; while (i > 0 && track[i].raw > t) i--; const a = track[i], b = track[i + 1], X = (s) => (s.on ? s.x : near(s.x, ref.x)), Z = (s) => (s.on ? s.z : near(s.z, ref.z));
+    if (!track?.length) return null; const n = this.now(), step = (n - (who.tick || n)) * 0.1, off = who.shift - who.show; who.tick = n; who.show = Math.abs(off) < 400 ? who.show + Math.max(-step, Math.min(step, off)) : who.shift; const t = n - who.show - DELAY; /* clock corrections are spread out, so nothing hops */ let i = track.length - 1; while (i > 0 && track[i].raw > t) i--; const a = track[i], b = track[i + 1], X = (s) => (s.on ? s.x : near(s.x, ref.x)), Z = (s) => (s.on ? s.z : near(s.z, ref.z));
     if (b && a.on === b.on && b.raw > a.raw) {
       const h = (b.raw - a.raw) / 1000, u = Math.min(1, Math.max(0, (t - a.raw) / 1000 / h)), u2 = u * u, u3 = u2 * u, ax = X(a), az = Z(a), bx = ax + (a.on ? b.x - a.x : near(b.x, ax) - ax), bz = az + (a.on ? b.z - a.z : near(b.z, az) - az), H = (p, m, q, n) => (2 * u3 - 3 * u2 + 1) * p + (u3 - 2 * u2 + u) * m * h + (3 * u2 - 2 * u3) * q + (u3 - u2) * n * h; const jump = Math.hypot(bx - ax, bz - az) > 60 + 500 * h;
       if (jump) pos.set(bx, b.y, bz); else pos.set(H(ax, a.v[0], bx, b.v[0]), H(a.y, a.v[1], b.y, b.v[1]), H(az, a.v[2], bz, b.v[2])); quat.set(...a.q).slerp(_q.set(...b.q), u); vel.set(a.v[0] + (b.v[0] - a.v[0]) * u, a.v[1] + (b.v[1] - a.v[1]) * u, a.v[2] + (b.v[2] - a.v[2]) * u); return u > 0.5 ? b : a;
@@ -114,7 +119,7 @@ export class Net {
   }
   #steer(v, s, dt) {
     v.prevPos.copy(v.pos); v.prevQuat.copy(v.quat); v.fuel = v.owner && !this.loose.has(v) ? s.fuel : v.fuel; const F = s.flags;
-    if (v.spec.plane) { const f = v.flight; f.speed = f.vel.length(); f.throttle = s.thr; f.stick.x = s.sx; f.stick.y = s.sy; f.boost = F & FLAG.boost ? 1 : 0; f.brake = F & FLAG.brake ? 1 : 0; f.gearDown = !!(F & FLAG.gear); f.gear += ((f.gearDown ? 1 : 0) - f.gear) * Math.min(1, dt * 3); f.landed = !!(F & FLAG.landed); f.dead = !!(F & FLAG.dead); f.sync(); }
+    if (v.spec.plane) { const f = v.flight; f.speed = f.vel.length(); f.throttle = s.thr; f.stick.x = s.sx; f.stick.y = s.sy; f.boost = F & FLAG.boost ? 1 : 0; f.brake = F & FLAG.brake ? 1 : 0; f.gearDown = !!(F & FLAG.gear); f.gear += ((f.gearDown ? 1 : 0) - f.gear) * Math.min(1, dt * 3); f.landed = !!(F & FLAG.landed); f.dead = !!(F & FLAG.dead); f.sync(); if (f.spec.heli) { f.aim = s.sy * 0.65; f.gear = 1; } }
     else { v.steer = s.sx; v.gas = s.sy; v.air = !!(F & FLAG.air); v.sync(dt); v.onRoad = this.game.world.roadGap(v.pos.x, v.pos.z) < 6.2; }
   }
 
@@ -127,9 +132,9 @@ export class Net {
     }
     for (const o of g.others.values()) {
       const P = o.pilot; if (o.ride) { o.at.copy(o.ride.pos); o.quat.copy(o.ride.quat); o.heading = o.ride.heading; o.speed = o.ride.speed; o.on = null; }
-      else { const s = this.#sample(o.track, o, ref, o.at, o.quat, _v); if (s) { o.flags = s.flags; o.state = s.state; o.on = s.on ? g.vehicles.find((v) => v.id === s.on) : null; _u.set(0, 0, -1).applyQuaternion(o.quat); o.heading = Math.atan2(_u.x, -_u.z); if (o.on) { const h = o.on.heading, S = Math.sin(h), C = Math.cos(h), x = o.at.x, z = o.at.z; o.at.x = o.on.pos.x + C * x - S * z; o.at.z = o.on.pos.z + S * x + C * z; o.heading += h; } o.speed = Math.hypot(_v.x, _v.z); o.stride += o.speed * dt * (o.state === 'swim' ? 1.5 : o.speed > 6 ? 1.15 : 1.75); } }
-      const jet = o.ride?.kind === 'jet' && !o.seat; if (jet) P.flight = o.ride.flight; P.alive = !!(jet && o.ride.alive && !P.flight.landed); P.hp = o.hp ?? 100;
-      if (P.alive && o.flags & FLAG.gun) { o.gunHeat = (o.gunHeat || 0) - dt; if (o.gunHeat <= 0) { o.gunHeat = 1 / 14; g.ghostShot(P); } }
+      else { const s = this.#sample(o.track, o, ref, o.at, o.quat, _v); if (s) { o.flags = s.flags; o.carry = (s.flags >> 11) & 7; o.state = s.state; o.on = s.on ? g.vehicles.find((v) => v.id === s.on) : null; _u.set(0, 0, -1).applyQuaternion(o.quat); o.heading = Math.atan2(_u.x, -_u.z); if (o.on) { const h = o.on.heading, S = Math.sin(h), C = Math.cos(h), x = o.at.x, z = o.at.z; o.at.x = o.on.pos.x + C * x - S * z; o.at.z = o.on.pos.z + S * x + C * z; o.heading += h; } o.speed = Math.hypot(_v.x, _v.z); o.stride += o.speed * dt * (o.state === 'swim' ? 1.5 : o.speed > 6 ? 1.15 : 1.75); } }
+      const jet = FIGHTERS.has(o.ride?.kind) && !o.seat; if (jet) P.flight = o.ride.flight; P.alive = !!(jet && o.ride.alive && !P.flight.landed); P.hp = o.hp ?? 100;
+      if (P.alive && o.flags & FLAG.gun) { o.gunHeat = (o.gunHeat || 0) - dt; if (o.gunHeat <= 0) { o.gunHeat = P.flight.spec.heli ? 1 / 11 : 1 / 14; g.ghostShot(P); } }
     }
   }
 
@@ -137,13 +142,14 @@ export class Net {
   send(away = false) {
     if (this.state !== 'on') return; const t = this.now(); if (t - this.last < 98) return; this.last = t; const g = this.game;
     if (!this.pinged || t - this.pinged > 5000) { this.pinged = t; this.say({ k: 'ping', t }); }
+    if (this.owed?.size) { for (const [id, dmg] of this.owed) this.say({ k: 'strike', t: id, dmg: +dmg.toFixed(1) }); this.owed.clear(); }
     if (g.player.alive) this.#state(0, g.ride, g, t, away);
     for (const v of this.loose) { if (!v.alive || v.owner !== this.id) { this.loose.delete(v); continue; } const f = v.flight, rest = f ? f.landed && f.speed < 0.06 : Math.abs(v.speed) < 0.12 && !v.air; if (rest) { this.loose.delete(v); v.owner = 0; if (!f) v.speed = 0; const p = v.pos, q = v.quat; this.say({ k: 'rest', id: v.id, s: [p.x, p.y, p.z, q.x, q.y, q.z, q.w, v.fuel, v.hp].map((n) => +n.toFixed(4)) }); } else this.#state(v.id, v, null, t, false); }
   }
   #state(who, v, g, t, away) {
     const f = v?.flight, p = g && !v ? g.person : null, w = p ? p.vel : v.vel, s = { ride: v && g ? v.id : 0, on: 0, t: Math.round(t), v: [w.x, w.y, w.z], sx: 0, sy: 0, thr: 0, flags: away ? FLAG.away : 0, state: 'stand', fuel: v?.fuel ?? 1, hp: g?.ride?.spec.plane && !g.seat ? g.player.hp : v?.hp ?? 100 };
-    if (p) { const d = g.deck; s.state = p.state; let h = p.heading; if (d) { s.on = d.v.id; const S = Math.sin(d.v.heading), C = Math.cos(d.v.heading), x = p.pos.x - d.v.pos.x, z = p.pos.z - d.v.pos.z; s.x = x * C + z * S; s.z = -x * S + z * C; h -= d.v.heading; const a = w.x, b = w.z; s.v = [a * C + b * S, w.y, -a * S + b * C]; } else { s.x = p.pos.x; s.z = p.pos.z; } s.y = p.pos.y; s.q = [0, -Math.sin(h / 2), 0, Math.cos(h / 2)]; }
-    else { s.x = v.pos.x; s.y = v.pos.y; s.z = v.pos.z; s.q = [v.quat.x, v.quat.y, v.quat.z, v.quat.w]; if (f) { s.sx = f.stick.x; s.sy = f.stick.y; s.thr = f.throttle; s.flags |= (f.boost > 0.4 ? FLAG.boost : 0) | (f.brake > 0.4 ? FLAG.brake : 0) | (f.gearDown ? FLAG.gear : 0) | (f.landed ? FLAG.landed : 0) | (f.dead ? FLAG.dead : 0) | (g && g.armed && g.player.input.gun && !f.landed ? FLAG.gun : 0); } else { s.sx = v.steer; s.sy = v.gas; if (v.air) s.flags |= FLAG.air; } }
+    if (p) { const d = g.deck; s.state = p.state; s.flags |= (p.carry || 0) << 11; let h = p.heading; if (d) { s.on = d.v.id; const S = Math.sin(d.v.heading), C = Math.cos(d.v.heading), x = p.pos.x - d.v.pos.x, z = p.pos.z - d.v.pos.z; s.x = x * C + z * S; s.z = -x * S + z * C; h -= d.v.heading; const a = w.x, b = w.z; s.v = [a * C + b * S, w.y, -a * S + b * C]; } else { s.x = p.pos.x; s.z = p.pos.z; } s.y = p.pos.y; s.q = [0, -Math.sin(h / 2), 0, Math.cos(h / 2)]; }
+    else { s.x = v.pos.x; s.y = v.pos.y; s.z = v.pos.z; s.q = [v.quat.x, v.quat.y, v.quat.z, v.quat.w]; if (f) { s.sx = f.stick.x; s.sy = f.spec.heli ? f.aim / 0.65 : f.stick.y; s.thr = f.throttle; s.flags |= (f.boost > 0.4 ? FLAG.boost : 0) | (f.brake > 0.4 ? FLAG.brake : 0) | (f.gearDown ? FLAG.gear : 0) | (f.landed ? FLAG.landed : 0) | (f.dead ? FLAG.dead : 0) | (g && g.armed && g.player.input.gun && !f.landed ? FLAG.gun : 0); } else { s.sx = v.steer; s.sy = v.gas; if (v.air) s.flags |= FLAG.air; } }
     // Nothing changed? Once a second is enough.
     const still = Math.abs(s.v[0]) + Math.abs(s.v[1]) + Math.abs(s.v[2]) < 0.05 && Math.abs(s.sx) < 0.02, key = `${who}`; this.quiet ||= {}; const q = this.quiet[key], sig = still ? `${s.x.toFixed(2)},${s.y.toFixed(1)},${s.z.toFixed(2)},${s.q[1].toFixed(2)},${s.state},${s.flags},${s.ride}` : ''; if (still && q && q.sig === sig && t - q.t < 1000) return; this.quiet[key] = { sig, t };
     this.pack.setUint8(0, 1); this.pack.setUint8(1, who); write(this.pack, 2, s); if (this.ws.readyState === 1) this.ws.send(this.pack.buffer.slice(0));
