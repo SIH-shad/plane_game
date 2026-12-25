@@ -15,9 +15,10 @@ const P2 = (d) => (typeof Path2D === 'undefined' ? null : new Path2D(d)), ICON =
   port: ['M-.55-1.3L-2-1.3-2-2.3-.8-2.3A1.5 1.5 0 1 1 .8-2.3L2-2.3 2-1.3 .55-1.3 .55 3.2C2 3 3 2.1 3.2 .9L2.3 1.2 3.7-.7 4.7 1.5 4.1 1.2C3.7 3.3 2 4.6 0 4.7-2 4.6-3.7 3.3-4.1 1.2L-4.7 1.5-3.7-.7-2.3 1.2-3.2 .9C-3 2.1-2 3-.55 3.2Z'],
   station: ['M-3.8-4.3L1-4.3 1 0 1.8 0C2.4 0 2.6 .5 2.6 1L2.6 2.4C2.6 3 3.4 3 3.4 2.4L3.4-1 2.2-2.4 2.9-3.1 4.4-1.3 4.4 2.5C4.4 4.3 1.6 4.3 1.6 2.5L1.6 1 1 1 1 4.4-3.8 4.4ZM-2.7-3.2L-2.7-1-.1-1-.1-3.2Z'],
   fort: ['M0-4.8C1-3.8 1.3-2.8 1.3-1.6L1.3 1.4 3 3 3 4.6 1.2 3.6-1.2 3.6-3 4.6-3 3-1.3 1.4-1.3-1.6C-1.3-2.8-1-3.8 0-4.8Z'],
+  centre: ['M-4.6 0A4.6 1.7 -28 1 0 4.1-2.2 4.6 1.7 -28 1 0-4.1 2.2ZM-3.3 .4A3.4 .8 -28 1 1 3.2-2 3.4 .8 -28 1 1-3.3 .4ZM0-2.7A2.7 2.7 0 1 1-.01-2.7Z'],
   aim: ['M0-4.4A4.4 4.4 0 1 1-.01-4.4ZM0-3.2A3.2 3.2 0 1 0 .01-3.2ZM0-1.6A1.6 1.6 0 1 1-.01-1.6Z'],
 }; for (const k in ICON) ICON[k] = P2(ICON[k][0]);
-const COL = { base: GOLD, town: W, port: TEAL, station: GREEN, fort: '#ff9a4d', aim: RED };
+const COL = { base: GOLD, town: W, port: TEAL, station: GREEN, fort: '#ff9a4d', centre: '#b9a5ff', aim: RED };
 export function icon(c, kind, x, y, col = COL[kind]) { c.save(); c.translate(x + 0.5, y + 0.5); c.lineJoin = 'round'; c.lineWidth = 2; c.strokeStyle = INK; c.stroke(ICON[kind]); c.fillStyle = col; c.fill(ICON[kind], 'evenodd'); c.restore(); }
 
 export class Chart {
@@ -42,7 +43,7 @@ export class Chart {
     const fuel = game.ride && game.ride.fuel < 0.35 ? game.nearestFuel().at : null; for (const s of P.stations) if (near) put(s.x, s.z, dot(GREEN)); if (fuel) put(fuel.x, fuel.z, dot(GREEN), true);
     for (const o of game.others.values()) if (o.seen) put(o.at.x, o.at.z, dot(COLORS[o.color]), true);
     for (const p of game.pilots) if (p.bot && p.alive) put(p.flight.pos.x, p.flight.pos.z, dot(p === game.player.target ? GOLD : RED), true);
-    for (const o of P.forts) put(o.x, o.z, dot('#ff9a4d')); for (const t of game.war.targets) if (t.alive) put(t.x, t.z, dot(t.mover ? TEAL : RED)); for (const m of game.war.flying) put(m.pos.x, m.pos.z, dot(W), true);
+    for (const o of P.forts) put(o.x, o.z, dot('#ff9a4d')); put(P.centre.x, P.centre.z, dot('#b9a5ff')); for (const t of game.war.targets) if (t.alive) put(t.x, t.z, dot(t.mover ? TEAL : RED)); for (const m of game.war.flying) put(m.pos.x, m.pos.z, dot(W), true);
     if (way) put(way.x, way.z, (x, y) => { ring(c, x, y, 3, INK); ring(c, x, y, 2, '#ff7ad0'); }, true);
     this.blip(c, mx + 0.5, my + 0.5, 0, W, 4);
   }
@@ -82,14 +83,14 @@ export class Chart {
     const used = []; const label = (s, x, y, col) => { const n = textWidth(s) + 4; let ty = y + 7; for (const q of used) if (Math.abs(q[0] - x) < (q[2] + n) / 2 && Math.abs(q[1] - ty) < 9) ty = y - 15; used.push([x, ty, n]); c.fillStyle = 'rgba(27,21,48,.72)'; c.fillRect(Math.round(x - n / 2), Math.round(ty) - 1, n, 9); text(c, s, x, ty, col, 1, 0.5); };
     if (k > 0.03) for (const s of P.stations) icon(c, 'station', X(s.x), Y(s.z)); else for (const s of P.stations) { const x = Math.round(X(s.x)), y = Math.round(Y(s.z)); disc(c, x, y, 1.9, INK); disc(c, x, y, 1.1, GREEN); }
     for (const p of P.ports) icon(c, 'port', X(p.x), Y(p.z)); for (const t of P.towns) { icon(c, 'town', X(t.x), Y(t.z)); } for (const b of P.bases) icon(c, 'base', X(b.x), Y(b.z));
-    for (const t of game.war.targets) if (!t.mover) icon(c, 'aim', X(t.x), Y(t.z), t.alive ? RED : '#8d86a0'); else if (t.alive) this.blip(c, X(t.x), Y(t.z), t.heading, t.air ? TEAL : GOLD); for (const f of P.forts) icon(c, 'fort', X(f.x), Y(f.z)); for (const f of P.forts) label(f.name, X(f.x), Y(f.z), '#ff9a4d'); if (k > 0.05) for (const t of game.war.targets) if (!t.mover || t.alive) label(t.name, X(t.x), Y(t.z), t.mover ? TEAL : t.alive ? RED : DIM); for (const m of game.war.flying) { const x = Math.round(X(m.pos.x)), y = Math.round(Y(m.pos.z)); disc(c, x, y, 2.3, INK); disc(c, x, y, 1.4, W); }
+    for (const t of game.war.targets) if (!t.mover) icon(c, 'aim', X(t.x), Y(t.z), t.alive ? RED : '#8d86a0'); else if (t.alive) this.blip(c, X(t.x), Y(t.z), t.heading, t.air ? TEAL : GOLD); for (const f of P.forts) icon(c, 'fort', X(f.x), Y(f.z)); for (const f of P.forts) label(f.name, X(f.x), Y(f.z), '#ff9a4d'); icon(c, 'centre', X(P.centre.x), Y(P.centre.z)); label(P.centre.name, X(P.centre.x), Y(P.centre.z), '#cfc1ff'); if (k > 0.05) for (const t of game.war.targets) if (!t.mover || t.alive) label(t.name, X(t.x), Y(t.z), t.mover ? TEAL : t.alive ? RED : DIM); for (const m of game.war.flying) { const x = Math.round(X(m.pos.x)), y = Math.round(Y(m.pos.z)); disc(c, x, y, 2.3, INK); disc(c, x, y, 1.4, W); }
     for (const b of P.bases) label(b.name, X(b.x), Y(b.z), GOLD); for (const t of P.towns) label(t.name, X(t.x), Y(t.z), W); if (k > 0.05) for (const p of P.ports) label(p.name, X(p.x), Y(p.z), TEAL);
     for (const p of game.pilots) if (p.bot && p.alive) { c.fillStyle = RED; c.fillRect(Math.round(X(p.flight.pos.x)) - 1, Math.round(Y(p.flight.pos.z)) - 1, 3, 3); }
     for (const o of game.others.values()) if (o.seen) { const x = Math.round(X(o.at.x)), y = Math.round(Y(o.at.z)); disc(c, x, y, 3.2, INK); disc(c, x, y, 2.3, COLORS[o.color]); label(o.name, x, y, BRIGHT(o.color)); }
     const me = game.body, mx = X(me.pos.x), my = Y(me.pos.z), dir = me.heading;
     if (way) { const x = Math.round(X(way.x)), y = Math.round(Y(way.z)); line(c, mx, my, x, y, '#ff7ad0', 3); ring(c, x, y, 5, INK); ring(c, x, y, 4, '#ff7ad0'); c.fillStyle = '#ff7ad0'; c.fillRect(x - 1, y - 1, 3, 3); }
     for (const [r, col] of [[8, INK], [6, RED]]) { c.fillStyle = col; c.beginPath(); for (const [q, m] of [[0, 1], [2.5, 0.9], [Math.PI, 0.3], [-2.5, 0.9]]) c.lineTo(mx + Math.sin(dir + q) * r * m, my - Math.cos(dir + q) * r * m); c.fill(); }
-    c.fillStyle = 'rgba(27,21,48,.85)'; c.fillRect(0, h - 15, w, 15); const L = [['base', 'AIRPORT'], ['town', 'TOWN'], ['port', 'PORT'], ['station', 'FUEL'], ...(w > 480 ? [['fort', 'MISSILE BASE'], ['aim', 'TARGET']] : [])]; let x = 8; for (const [i, s] of L) { icon(c, i, x + 4, h - 7); text(c, s, x + 12, h - 11, W); x += textWidth(s) + 24; }
+    c.fillStyle = 'rgba(27,21,48,.85)'; c.fillRect(0, h - 15, w, 15); const L = [['base', 'AIRPORT'], ['town', 'TOWN'], ['port', 'PORT'], ['station', 'FUEL'], ...(w > 480 ? [['fort', 'MISSILE BASE'], ['centre', 'SPACE CENTRE'], ...(w > 560 ? [['aim', 'TARGET']] : [])] : [])]; let x = 8; for (const [i, s] of L) { icon(c, i, x + 4, h - 7); text(c, s, x + 12, h - 11, W); x += textWidth(s) + 24; }
     const bomb = game.ride?.kind === 'bomber' && !game.seat && game.airborne; if (bomb) { const t = way ? `BOMBS GO TO ${way.name || 'YOUR SPOT'}` : `${touch ? 'TAP' : 'CLICK'} WHERE YOU WANT TO BOMB`, n = textWidth(t, 2) + 14; c.fillStyle = INK; c.fillRect(Math.round(w / 2 - n / 2), 6, n, 21); text(c, t, w / 2, 10, way ? '#ff7ad0' : GOLD, 2, 0.5); }
     const tip = touch ? 'TAP TO SET A MARKER' : 'CLICK: MARKER   DRAG: MOVE   WHEEL: ZOOM   M: CLOSE'; if (x + textWidth(tip) + 8 < w) text(c, tip, w - 8, h - 11, DIM, 1, 1);
     button('closemap', w - 62, 6, 56, 17, 'CLOSE', true); button('zoomin', w - 62, 28, 26, 17, '+'); button('zoomout', w - 32, 28, 26, 17, '-'); if (way) button('clearway', w - 62, 50, 56, 17, 'CLEAR');

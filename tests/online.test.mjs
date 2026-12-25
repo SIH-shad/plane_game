@@ -35,7 +35,7 @@ test('one update fits in 29 bytes and comes back the same', () => {
     assert.ok(Math.abs(gap(r.x - s.x)) < 0.002 && Math.abs(r.y - s.y) < 0.002 && Math.abs(gap(r.z - s.z)) < 0.002); assert.ok(Math.abs(r.q.reduce((a, v, k) => a + v * s.q[k], 0)) > 0.99999); assert.equal(r.state, 'swim'); assert.equal(r.flags & FLAG.gun, FLAG.gun); assert.ok(Math.abs(r.v[0] - s.v[0]) < 0.02); }
 });
 test('the server list of vehicles matches the world', async () => {
-  const list = JSON.parse(await readFile(new URL('../server/vehicles.json', import.meta.url))); assert.deepEqual(list, parked(new Game(world)), 'run "npm run build" after changing the world'); assert.equal(list.length, 118); assert.deepEqual(JSON.parse(await readFile(new URL('../server/sites.json', import.meta.url))), sites(new Game(world)));
+  const list = JSON.parse(await readFile(new URL('../server/vehicles.json', import.meta.url))); assert.deepEqual(list, parked(new Game(world)), 'run "npm run build" after changing the world'); assert.equal(list.length, 122); assert.deepEqual(JSON.parse(await readFile(new URL('../server/sites.json', import.meta.url))), sites(new Game(world)));
 });
 test('20 players join, number 21 is told the world is full, and one jeep has exactly 4 seats', async () => {
   const { s, bots, end } = await party(20); assert.equal(new Set(bots.map((b) => b.net.name)).size, 20); assert.equal(await new Bot('LATE').join(s.port), 'full'); assert.equal((await (await fetch(`http://localhost:${s.port}/status`)).json()).players, 20);
@@ -99,4 +99,11 @@ test('chat works in any language, nonsense is ignored, and a lost connection hea
 });
 test('two worlds do not mix, and private files stay private', async () => {
   const s = await start(0), a = new Bot('A'), b = new Bot('B'); await a.join(s.port, 'red'); await b.join(s.port, 'blue'); await run([a, b], 0.3); assert.equal(a.g.others.size, 0); for (const p of ['/server/server.mjs', '/package.json', '/.git/config', '/src/../package.json', '/src/%2e%2e/package.json']) assert.equal((await fetch(`http://localhost:${s.port}${p}`)).status, 404, p); assert.equal((await fetch(`http://localhost:${s.port}/`)).status, 200); a.net.close(); b.net.close(); await s.stop();
+});
+
+test('the space centre is shared: one rocket, one countdown, one clock, and the sky survives a server restart', async () => {
+  const { s, bots: [a, b] } = await party(2); const X = (q) => q.g.space, op = (q, o) => q.net.say({ k: 'space', op: o }), long = '# ' + 'কথা '.repeat(400) + '\nENGINE 100\nAT HEIGHT 0.5 KM TURN 10\nAT HEIGHT 2 KM FOLLOW';
+  op(a, { o: 'pad', d: { boosters: 2, stages: [{ e: 'K', n: 3, fuel: 100 }], sat: 'NAV' }, c: long }); assert.ok(await until([a, b], () => X(b).pad.d.boosters === 2 && X(b).pad.c === long), 'a long program in Bangla arrives whole'); let why = ''; b.net.on.space = (m, w) => { if (m === 'no') why = w; };
+  op(a, { o: 'launch', u: 'aaa' }); assert.ok(await until([a, b], () => X(a).list.length && X(b).list.length)); op(b, { o: 'launch', u: 'bbb' }); assert.ok(await until([a, b], () => /LEAVING/.test(why)), 'only one at a time'); assert.equal(X(b).list[0].by, 'P0'); assert.ok(Math.abs(X(a).time() - X(b).time()) < 0.1, 'same clock');
+  const keep = JSON.parse(JSON.stringify(X(a).pack())), R = s.rooms.get('main'); R.space = new (R.space.constructor)(R.clock); const c = new Bot('P9'); let fresh; c.net.on.space = (m, f) => { if (m === 'hello') fresh = f; }; assert.equal(await c.join(s.port), 'ok'); open.push(async () => c.net.close()); assert.equal(fresh, true); assert.equal(X(c).list.length, 0); op(a, { o: 'recall', m: keep.list[0], clk: keep.clk, gone: [] }); assert.ok(await until([a, b, c], () => X(c).list.length === 1), 'the old satellites are back'); assert.deepEqual(X(c).look(X(c).list[0], X(a).time()), X(a).look(X(a).list[0], X(a).time()));
 });

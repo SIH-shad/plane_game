@@ -16,13 +16,14 @@ export async function start(port = 0) {
       r.writeHead(200, { 'content-type': TYPE[path.extname(f)], 'content-encoding': 'gzip', etag: tag, 'cache-control': 'no-cache' }).end(c.gz);
     } catch { r.writeHead(404).end('Not found'); }
   });
-  const wss = new WebSocketServer({ server, path: '/world', maxPayload: 4096, perMessageDeflate: false });
+  const wss = new WebSocketServer({ server, path: '/world', maxPayload: 131072, perMessageDeflate: false });
   wss.on('connection', (ws) => {
     let me = null, where = null, budget = 80; const refill = setInterval(() => { budget = 80; }, 1000), late = setTimeout(() => !me && ws.close(4001, 'no hello'), 8000);
     ws.on('message', (data, binary) => {
       if (--budget < 0) return; // far more messages than the game ever sends
       try {
-        if (binary) return void (me && where.onBinary(me, data)); const m = JSON.parse(data.toString()); if (!m || typeof m !== 'object') return;
+        if (binary) return void (me && where.onBinary(me, data)); if (data.length > 4096 && !(me && data.toString('latin1', 0, 12) === '{"k":"space"')) return; const m = JSON.parse(data.toString()); // only flight programs may be long
+        if (!m || typeof m !== 'object') return;
         if (!me) { if (m.k !== 'hello') return; where = room(String(m.room || 'main').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24) || 'main'); if (!where) return void ws.send('{"k":"sorry","why":"full"}'); me = where.join(ws, m); if (!me) setTimeout(() => ws.close(), 200); } else where.onText(me, m);
       } catch (e) { if (!(e instanceof SyntaxError)) console.error(e); }
     });

@@ -8,7 +8,7 @@ export function heightTexture(world) {
   const half = THREE.DataUtils.toHalfFloat, d = new Uint16Array(N * N * 4), town = new Float32Array(N * N), m = N - 1, sm = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
   for (const t of world.places.towns) for (let j = -20; j <= 20; j++) for (let i = -20; i <= 20; i++) { const x = Math.round(t.x / CELL + i), z = Math.round(t.z / CELL + j), { u, v } = local(t, x * CELL, z * CELL), k = (z & m) * N + (x & m); town[k] = Math.max(town[k], 1 - sm(0, 40, Math.hypot(Math.max(0, Math.abs(u) - 135), Math.max(0, Math.abs(v) - 108)))); }
   // Bare, trampled ground round the things of a missile base
-  for (const t of world.places.things) if (['pad', 'silo', 'bunker'].includes(t.type)) for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const x = Math.round(t.x / CELL + i), z = Math.round(t.z / CELL + j), k = (z & m) * N + (x & m); town[k] = Math.min(town[k], sm(9, 26, Math.hypot(x * CELL - t.x, z * CELL - t.z)) - 1); }
+  for (const t of world.places.things) if (['pad', 'silo', 'bunker', 'launchpad', 'hall', 'mission'].includes(t.type)) for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const x = Math.round(t.x / CELL + i), z = Math.round(t.z / CELL + j), k = (z & m) * N + (x & m); town[k] = Math.min(town[k], sm(9, 26, Math.hypot(x * CELL - t.x, z * CELL - t.z)) - 1); }
   for (let k = 0; k < N * N; k++) { d[k * 4] = half(world.h[k]); d[k * 4 + 1] = half(world.forest[k]); d[k * 4 + 2] = half(world.lit[k]); d[k * 4 + 3] = half(town[k]); }
   const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat, THREE.HalfFloatType); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
 }

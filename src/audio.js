@@ -8,6 +8,7 @@ export class Sound {
       const n = this.noise = a.createBuffer(1, a.sampleRate * 2, a.sampleRate), d = n.getChannelData(0); let b = 0; for (let i = 0; i < d.length; i++) { b = b * 0.86 + (Math.random() * 2 - 1) * 0.35; d[i] = b; }
       const src = a.createBufferSource(); src.buffer = n; src.loop = true; this.lp = a.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.Q.value = 0.8; this.roar = a.createGain(); this.roar.gain.value = 0; src.connect(this.lp).connect(this.roar).connect(this.out); src.start();
       const o = this.whine = a.createOscillator(); o.type = 'triangle'; this.whineG = a.createGain(); this.whineG.gain.value = 0; o.connect(this.whineG).connect(this.out); o.start();
+      const s2 = a.createBufferSource(); s2.buffer = n; s2.loop = true; s2.playbackRate.value = 0.42; this.deep = a.createBiquadFilter(); this.deep.type = 'lowpass'; this.deep.frequency.value = 120; this.boom = a.createGain(); this.boom.gain.value = 0; s2.connect(this.deep).connect(this.boom).connect(this.out); s2.start();
     } catch { this.ctx = null; }
   }
   mute(m) { this.on = !m; if (this.ctx) this.out.gain.setTargetAtTime(m ? 0 : 0.5, this.ctx.currentTime, 0.05); }
@@ -23,6 +24,8 @@ export class Sound {
     if (this.whine.type !== type) this.whine.type = type; s(this.lp.frequency, cut); s(this.roar.gain, roar); s(this.whine.frequency, hum); s(this.whineG.gain, vol);
     if (on && !r) { const p = game.person; if (p.state === 'walk' || p.state === 'run') { const n = Math.floor(p.stride / Math.PI); if (n !== this.foot) { this.foot = n; this.#burst(p.state === 'run' ? 0.16 : 0.09, 0.07, 1500, 260); } } else if (p.state === 'swim' && p.speed > 1) { const n = Math.floor(p.stride / 2.6); if (n !== this.foot) { this.foot = n; this.#burst(0.10, 0.3, 1900, 500); } } }
   }
+  // A rocket leaving: a deep roar, 0 to 1
+  rocket(loud) { if (!this.ctx) return; const t = this.ctx.currentTime; if (loud < 0.004 && !this.rumbling) return; this.rumbling = loud >= 0.004; this.boom.gain.setTargetAtTime(loud * 1.5, t, 0.25); this.deep.frequency.setTargetAtTime(90 + loud * 620, t, 0.3); }
   hush() { if (this.ctx) { const t = this.ctx.currentTime; this.roar.gain.setTargetAtTime(0, t, 0.08); this.whineG.gain.setTargetAtTime(0, t, 0.08); } }
   #burst(vol, len, f0, f1) { const a = this.ctx; if (!a || vol < 0.005) return; const t = a.currentTime, s = a.createBufferSource(), g = a.createGain(), l = a.createBiquadFilter(); s.buffer = this.noise; l.type = 'lowpass'; l.frequency.setValueAtTime(f0, t); l.frequency.exponentialRampToValueAtTime(f1, t + len); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); s.connect(l).connect(g).connect(this.out); s.start(t, Math.random()); s.stop(t + len); }
   #beep(f, len, vol = 0.07, at = 0) { const a = this.ctx; if (!a) return; const t = a.currentTime + at, o = a.createOscillator(), g = a.createGain(); o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(vol, t); g.gain.setTargetAtTime(0, t + len * 0.7, 0.02); o.connect(g).connect(this.out); o.start(t); o.stop(t + len + 0.1); }

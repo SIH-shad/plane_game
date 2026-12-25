@@ -10,6 +10,8 @@ import { gap, spot, local } from './places.js';
 import { SIZE } from './grid.js';
 import { Heli, HELI } from './heli.js';
 import { War, at as fortSpot } from './forts.js';
+import { Centre, LAYOUT } from './centre.js';
+import { Space } from './space.js';
 
 export const RULES = {
   gunRate: 18, bulletSpeed: 950, bulletLife: 1.5, bulletDamage: 8, bulletRadius: 9,
@@ -56,7 +58,7 @@ export class Game {
     this.pilots = []; this.bullets = []; this.missiles = []; this.rockets = []; this.events = []; 
     this.time = 0; this.left = 0; this.mode = 'title'; this.hunted = false; this.fighting = false;
     this.input = { x: 0, y: 0, run: false, jump: false, brake: false, boost: false, yaw: 0 }; // hands and feet; planes use player.input
-    this.net = null; this.others = new Map(); this.war = new War(this); this.#park();
+    this.net = null; this.others = new Map(); this.war = new War(this); this.centre = new Centre(this); this.space = new Space(() => (this.net ? this.net.wall() : Date.now())); this.#park();
     const s = world.spawn, jet = this.#air(s.x, 130, s.z, s.heading);
     this.player = new Pilot('YOU', 0, jet.flight, false); this.pilots.push(this.player);
     // Online: `net` talks to the server, `others` are your friends, `seat` is 0 at the wheel.
@@ -78,6 +80,7 @@ export class Game {
     for (const b of P.bases) { const p = spot(b, -94, 38); V.push(new Plane('heli', p.x, b.y, p.z, b.heading - Math.PI / 2)); }
     for (const f of P.forts) { for (const x of [-16, 16]) { const p = fortSpot(f, x, 14); V.push(new Plane('heli', p.x, f.y, p.z, f.heading)); } const p = fortSpot(f, 24, 0); V.push(new Craft('jeep', p.x, f.y, p.z, f.heading + Math.PI)); }
     for (const b of P.bases) { const p = spot(b, -142, 34); V.push(new Plane('bomber', p.x, b.y, p.z, b.heading - Math.PI / 2)); }
+    { const c = P.centre, on = (k, u, v, a) => { const p = spot(c, u, v); V.push(k === 'heli' ? new Plane(k, p.x, c.y, p.z, c.heading + a) : new Craft(k, p.x, c.y, p.z, c.heading + a)); }; on('heli', ...LAYOUT.heli, 0); on('jeep', -70, 36, 0); on('car', -98, 36, 0); on('jeep', 20, 40, Math.PI); }
     V.forEach((v, i) => { v.id = i + 1; }); this.solids.moving = V.flatMap((v) => v.hull || []); for (const t of this.war.targets) if (t.kind === 'ship') { t.hull = { x: 0, z: 0, c: 1, s: 0, hx: 6.4, hz: 33, y0: -4, y1: 5 }; this.solids.moving.push(t.hull); }
   }
   #air(x, y, z, heading) { const j = new Plane('jet', x, y, z, heading, true); j.id = 1000 + nextId++; this.vehicles.push(j); return j; }
@@ -150,6 +153,7 @@ export class Game {
     if (v.spec.plane && !v.flight.landed) return null;
     if (v.spec.fuel === 'air' || v.spec.fuel === 'car') for (const b of P.bases) { const { u, v: q } = local(b, p.x, p.z); if (Math.abs(u) < 235 && q > -45 && q < 98) return b; }
     if (v.kind === 'heli' || v.spec.fuel === 'car') for (const f of P.forts) if (Math.hypot(gap(f.x - p.x), gap(f.z - p.z)) < 46) return f;
+    if ((v.kind === 'heli' || v.spec.fuel === 'car') && Math.hypot(gap(P.centre.x - p.x), gap(P.centre.z - p.z)) < 190) return P.centre;
     if (v.spec.fuel === 'car') for (const s of P.stations) if (Math.hypot(gap(s.x - p.x), gap(s.z - p.z)) < 17) return s;
     if (v.spec.fuel === 'boat' || v.kind === 'mini') for (const s of P.ports) { const q = local(s, p.x, p.z); if (q.u > -20 && q.u < 175 && Math.abs(q.v) < 55) return s; }
     return null;
@@ -158,7 +162,7 @@ export class Game {
     const P = this.world.places, p = v.pos, L = v.spec.fuel === 'air' ? (v.kind === 'mini' ? [...P.bases, ...P.ports] : v.kind === 'heli' ? [...P.bases, ...P.forts] : P.bases) : v.spec.fuel === 'car' ? [...P.stations, ...P.bases] : P.ports; let best = null, d = 1e9;
     for (const o of L) { const q = Math.hypot(gap(o.x - p.x), gap(o.z - p.z)); if (q < d) { d = q; best = o; } } return { at: best, d };
   }
-  placeAt(p) { const P = this.world.places; for (const L of [P.forts, P.ports, P.towns, P.bases]) for (const o of L) if (Math.hypot(gap(o.x - p.x), gap(o.z - p.z)) < o.r) return o; return null; }
+  placeAt(p) { const P = this.world.places; for (const L of [[P.centre], P.forts, P.ports, P.towns, P.bases]) for (const o of L) if (Math.hypot(gap(o.x - p.x), gap(o.z - p.z)) < o.r) return o; return null; }
 
   #burn(v, dt) {
     let use; if (v.spec.plane) { const f = v.flight, i = this.player.input; use = f.landed ? 0.06 + f.throttle * 0.6 + f.boost : 0.35 + i.throttle + f.boost * (v.kind === 'heli' ? 0.8 : 2.6); } else use = Math.abs(v.gas) * (this.input.boost ? 1.8 : 1) + 0.04;

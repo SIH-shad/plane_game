@@ -47,7 +47,7 @@ export class Net {
     switch (m.k) {
       case 'welcome': { if (m.wall && this.quick === undefined) this.skew = m.wall + 60 - Date.now();
         const again = this.id !== 0; this.id = m.id; this.max = m.max; this.name = m.name; this.state = 'on'; this.tries = 0; for (const p of m.people) if (p.id !== m.id) this.#meet(p); this.card = m.people.find((p) => p.id === m.id);
-        const mine = again ? g.ride : null; for (const c of m.cars) this.#place(c, mine); this.race = m.race; this.raceAt = this.now() + (m.race?.left || 0); this.loose.clear(); if (mine) { this.want = mine.id; this.say({ k: 'sit', id: mine.id }); this.regain = mine; } this.sent = null; m.forts?.forEach((n, i) => { if (g.war.forts[i]) g.war.forts[i].parts = n; }); for (const t of m.targets || []) { const q = g.war.targets[t.t - 1]; q.alive = true; delete t.by; g.war.told(q, t); } this.on.link?.('on', again); break; }
+        const mine = again ? g.ride : null; for (const c of m.cars) this.#place(c, mine); this.race = m.race; this.raceAt = this.now() + (m.race?.left || 0); this.loose.clear(); if (mine) { this.want = mine.id; this.say({ k: 'sit', id: mine.id }); this.regain = mine; } this.sent = null; m.forts?.forEach((n, i) => { if (g.war.forts[i]) g.war.forts[i].parts = n; }); for (const t of m.targets || []) { const q = g.war.targets[t.t - 1]; q.alive = true; delete t.by; g.war.told(q, t); } g.space.load(m.space); this.on.space?.('hello', !!m.space?.fresh); this.on.link?.('on', again); break; }
       case 'join': this.#meet(m.p); this.on.note?.(`${m.p.name} joined`); break;
       case 'left': { const o = g.others.get(m.id); if (o) this.on.note?.(`${o.name} left`); this.#gone(m.id); break; }
       case 'v': this.#place(m.v); break;
@@ -62,6 +62,8 @@ export class Net {
       case 'fort': { const F = g.war.forts[m.f]; F.parts = m.parts; if (m.by && m.by !== this.id) this.on.war?.({ what: 'part', F, by: this.nameOf(m.by) }); break; }
       case 'launch': { const F = g.war.forts[m.f]; F.parts = 0; const shot = g.war.fire(m, m.by === this.id, m.by); this.on.war?.({ what: 'launch', F, shot, by: this.nameOf(m.by), mine: m.by === this.id }); break; }
       case 'target': { const t = g.war.targets[m.t - 1], was = t.alive; g.war.told(t, m); if (was && !t.alive && m.by) this.on.war?.({ what: 'razed', t, by: this.nameOf(m.by), mine: m.by === this.id }); break; }
+      case 'space': g.space.take(m.m); this.on.space?.(m.m, m.id === this.id, this.nameOf(m.id)); break;
+      case 'nospace': this.on.space?.('no', m.why); break;
       case 'wreck': this.#wreck(v, m); break;
       case 'chat': { const o = m.by === this.id ? { name: this.name, color: this.me.color } : g.others.get(m.by); if (o) { if (m.by !== this.id) { o.said = m.s; o.saidAt = this.now(); } this.on.chat?.(o.name, o.color, m.s); } break; }
       case 'race': { const was = this.race; this.race = m.r; this.raceAt = this.now() + (m.r?.left || 0); if (m.r?.phase === 'go') this.raceAt = this.now(); this.on.race?.(m.r, was); break; }

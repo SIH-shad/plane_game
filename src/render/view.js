@@ -11,6 +11,8 @@ import { HeliModel, BomberModel, Bunker, Front, Load, Scars, setGround } from '.
 import { Ribbons, Trail, Puffs } from './effects.js';
 import { Post, LEVELS, noiseTexture } from './post.js';
 import { SUN } from '../sim/world.js';
+import { SpaceView, HIGH } from './space.js';
+import { len } from '../sim/orbit.js';
 
 export const VIEWS = ['chase', 'cockpit', 'top'];
 const ease = (r, dt) => 1 - Math.exp(-r * dt), clamp = THREE.MathUtils.clamp;
@@ -29,6 +31,7 @@ export class View {
     this.shared = { uTime: { value: 0 }, uPx: { value: 0.004 }, uCut: { value: 0.5 }, uShadowOn: { value: 1 }, uNoise: { value: noiseTexture() }, uShadow: { value: null }, uSM: { value: new THREE.Matrix4() } }; this.post = new Post(this.gl, this.shared); this.sun = new THREE.Vector3();
     this.outside = new THREE.Group(); this.scene.add(this.outside); this.land = new Landscape(this.outside, world, this.shared);
     this.town = new Town(this.outside, world, this.shared); this.front = new Front(this.scene, this.shared); this.scars = new Scars(this.outside, this.shared, world); setGround((x, z) => world.surface(x, z)); this.follow = null; this.under = null; this.gaze = null; this.gazeTurn = { x: 0, y: 0 }; this.held = false;
+    this.cosmos = new SpaceView(this.shared); this.watch = null; /* the rocket or satellite you are watching */ this.globe = false; /* the whole Earth, for the control room */ this.atPad = false; this.shift = [0, 0]; this.dist = 34; this.rumble = { loud: 0, shake: 0 };
     this.ribbons = new Ribbons(this.scene, this.shared);
     this.puffs = new Puffs(this.scene, this.shared);
     this.person = new PersonModel(this.shared); this.scene.add(this.person); this.blob = new Blob(this.shared); this.scene.add(this.blob);
@@ -82,7 +85,8 @@ export class View {
 
   // eye: where you look on foot and in cars. back: look behind (planes).
   draw(game, dt, eye = this.eye, back = null) {
-    this.shared.uTime.value += dt; this.eye = eye;
+    this.shared.uTime.value += dt; this.eye = eye; const cam_ = this.camera, [fx, fy] = this.shift; if (fx || fy) cam_.setViewOffset(this.w, this.h, fx * this.w, fy * this.h, this.w, this.h); else if (cam_.view?.enabled) cam_.clearViewOffset();
+    const q = this.watch && game.space.find(this.watch); if (this.watch && !q) this.watch = null; this.seenNow = q ? game.space.look(q) : null; if (this.globe || (q && this.seenNow && !this.seenNow.wait && this.seenNow.h > HIGH)) return this.#space(game, q, this.seenNow, dt, eye);
     const me = game.player, k = game.blend ?? 1, seen = new Set(), ride = game.ride, inside = this.mode === 'cockpit';
     // ---- everything is drawn between the last two physics steps, so motion is perfectly smooth ----
     const body = game.body; this.at.lerpVectors(body.prevPos, body.pos, k); if (ride) this.atQ.slerpQuaternions(ride.prevQuat, ride.quat, k);
@@ -110,7 +114,7 @@ export class View {
       b.by === me ? this.ribbons.piece(_v, b.pos, 0.2, 0.28, 1, 0.96, 0.72, 1, 1) : this.ribbons.piece(_v, b.pos, 0.2, 0.28, 1, 0.45, 0.25, 1, 1);
     }
     for (const r of game.rockets) { const L = r.vel.length(); _v.copy(r.pos).addScaledVector(r.vel, -1.8 / L); this.ribbons.piece(_v, r.pos, 0.16, 0.1, 0.95, 0.92, 0.95, 1, 1); _w.copy(_v).addScaledVector(r.vel, -dt); this.puffs.add(1, _w, r.vel, 0.55, 0, 0.05); r.puff = (r.puff || 0) + dt * L; let n = 0; while (r.puff > 6 && n++ < 5) { r.puff -= 6; _w.copy(r.pos).addScaledVector(r.vel, -(3 + r.puff) / L); this.puffs.add(0, _w, null, 0.6, 1.5, 0.9); } }
-    this.front.update(game.war, cam, dt, this.puffs, this.ribbons, this.shared.uTime.value);
+    this.front.update(game.war, cam, dt, this.puffs, this.ribbons, this.shared.uTime.value); if (!this.under) { const R = this.rumble = this.cosmos.ground(game, this.outside, cam, dt, this.puffs, !!this.watch); if (dt) this.shake = Math.max(this.shake, R.shake); } else this.rumble = { loud: 0, shake: 0 };
     for (const m of game.missiles) {
       _w.set(0, 0, 3).applyQuaternion(m.quat); _v.copy(m.pos).add(_w);
       this.ribbons.piece(_v, _w.copy(m.pos).sub(_w), 0.22, 0.14, 1, 1, 1, 1, 1);
@@ -121,6 +125,13 @@ export class View {
     this.ribbons.end(); this.puffs.update(dt);
     const high = Math.max(0, cam.y - this.world.surface(cam.x, cam.z)), reach = clamp(48 + high * 1.5, 64, 620); if (!this.under) { this.land.update(this.camera, high, reach * 1.5); this.town.update(this.camera); } this.scars.update(dt); this.bunker?.update(game.war, this.under, cam);
     this.#picture(reach);
+  }
+
+  // High above the island world: the real Earth, and what flies round it
+  #space(game, q, s, dt, eye) {
+    const c = this.camera, P = this.post, gl = this.gl, C = this.cosmos; c.up.copy(Y); c.fov = c.aspect < 1.3 ? 62 : 48; this.shared.uPx.value = 2 * Math.tan(c.fov * Math.PI / 360) / this.rh; this.shared.uShadowOn.value = 0; if (this.globe) C.globe(game.space, game.space.time(), c, eye, this.dist, this.pick); else C.chase(q, s, c, eye, dt);
+    if (!this.globe && s.th > 0) { const t = this.shared.uTime.value; c.quaternion.multiply(_q.setFromAxisAngle(X, Math.sin(t * 43) * 0.0012)); c.updateMatrixWorld(); }
+    this.rumble = { loud: !this.globe && s.th > 0 ? 0.35 : 0, shake: 0 }; gl.setRenderTarget(P.main); gl.render(C.back, c); const was = gl.autoClear; gl.autoClear = false; gl.render(C.scene, c); gl.autoClear = was; P.finish(C.sun(c, this.sun)); this.fresh = true; c.near = 0.6; c.far = 12000; this.puffs.update(dt);
   }
 
   // Shadows first, then the scene, then glow and sun rays on top
@@ -190,7 +201,9 @@ export class View {
   #camera(game, dt, back) {
     const cam = this.camera, me = game.player, ride = game.ride, f = game.flying ? ride.flight : null, body = game.body;
     if (!(this.mode === 'top' && f?.spec.bomber && !f.landed)) this.sighting = false; this.shake = Math.max(0, this.shake - dt * 1.8); let wantFov = 62, nearBy = false;
-    if (this.follow) { // ride along behind a flying missile, then look at where it came down
+    if (this.watch || this.atPad) { // standing back from the launch pad, or beside a rocket on its way up
+      const s = this.watch && this.seenNow, pad = game.centre.pad, up = s && !s.wait, p = up ? this.cosmos.place(game, s, this.at) : { x: this.at.x + gap(pad.x - this.at.x), y: pad.y, z: this.at.z + gap(pad.z - this.at.z) }, tall = this.cosmos.models.get(up || s ? this.watch : 'pad')?.long || 50, far = (tall * (up && s.h > 400 ? 1.5 : 1.9) + 12) * (cam.aspect < 1 ? 1.45 : 1); wantFov = 48; _q.setFromAxisAngle(Y, -this.eye.yaw).multiply(_q2.setFromAxisAngle(X, Math.min(this.eye.pitch, 0.5))); _t.set(p.x, p.y + tall * (up && s.h > 60 ? 0.35 : 0.47), p.z); _w.set(0, 0, 1).applyQuaternion(_q); cam.position.copy(_t).addScaledVector(_w, far); cam.position.y = Math.max(cam.position.y, this.world.surface(cam.position.x, cam.position.z) + 2.2); cam.up.copy(Y); cam.lookAt(_t); this.fresh = true; this.fov = wantFov;
+    } else if (this.follow) { // ride along behind a flying missile, then look at where it came down
       const s = this.follow, p = s.pos, v = s.vel, L = Math.hypot(v.x, v.y, v.z) || 1; nearBy = false; wantFov = 60; if (s.done) s.gone = (s.gone || 0) + dt;
       if (s.done) { const a = s.gone * 0.25 + Math.atan2(-v.x, -v.z); _v.set(p.x + Math.sin(a) * 190, p.y + 75, p.z + Math.cos(a) * 190); } else if (s.t < 1.6) _v.set(s.from.x - 11, s.from.y + 3, s.from.z + 15); else { const H = Math.hypot(v.x, v.z) || 1; _v.set(p.x - v.x / L * 30 - v.z / H * 15, p.y - v.y / L * 30 + 9, p.z - v.z / L * 30 + v.x / H * 15); }
       _v.y = Math.max(_v.y, this.world.surface(_v.x, _v.z) + 5); if (s.t < 0.1 || (s.done && s.gone <= dt)) cam.position.copy(_v); else if (s.done || s.t < 2.6) cam.position.lerp(_v, ease(s.done ? 3 : 4, dt)); else cam.position.copy(_v); cam.up.copy(Y); _t.set(p.x + (s.done || s.t < 1.6 ? 0 : v.x / L * 40), p.y + (s.done || s.t < 1.6 ? 4 : v.y / L * 40), p.z + (s.done || s.t < 1.6 ? 0 : v.z / L * 40)); cam.lookAt(_t); this.fresh = true; this.shaken = true;
@@ -239,12 +252,12 @@ export class View {
         this.pull = this.fresh ? far : this.pull + (far - this.pull) * ease(far < this.pull ? 18 : 4, dt); cam.position.copy(_t).addScaledVector(_w, this.pull); cam.position.y = Math.max(cam.position.y, this.#ground(cam.position.x, cam.position.z) + 0.35); if (top) cam.position.y = Math.min(cam.position.y, top); cam.quaternion.copy(_q);
       }
     }
-    if (!this.follow) this.fresh = false;
+    if (!this.follow && !this.watch && !this.atPad) this.fresh = false;
     const rumble = this.shake + (f ? f.boost * 0.05 : 0) * (me.alive ? 1 : 0);
     if (rumble > 0.001) { const t = this.shared.uTime.value; cam.quaternion.multiply(_q.setFromAxisAngle(X, Math.sin(t * 47) * 0.02 * rumble)).multiply(_q.setFromAxisAngle(Z, Math.sin(t * 39 + 1) * 0.026 * rumble)); }
-    this.fov += (wantFov - this.fov) * ease(3.5, dt);
+    this.fov += (wantFov - this.fov) * ease(3.5, dt); if (cam.far !== 12000) cam.far = 12000;
     // Narrow phone screens need a wider lens.
-    cam.fov = cam.aspect < 1.3 ? Math.min(85, this.fov * 1.2) : this.fov; cam.near = nearBy ? 0.18 : 0.6; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    cam.fov = cam.aspect < 1.3 ? Math.min(85, this.fov * 1.2) : this.fov; cam.near = nearBy ? 0.18 : this.watch || this.atPad ? 4 : 0.6; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     this.shared.uPx.value = 2 * Math.tan(cam.fov * Math.PI / 360) / this.rh;
   }
 

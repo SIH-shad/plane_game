@@ -1,6 +1,7 @@
-// One shared world. The server is the referee: it knows where all 118 vehicles are, who sits
+// One shared world. The server is the referee: it knows where all 122 vehicles are, who sits
 // where, what is wrecked, and who won. Each player's own computer moves their own body and
 // whatever they are driving, so controls never feel laggy, and tells the server the result.
+import { Space } from '../src/sim/space.js';
 import { BYTES, PROTOCOL, WORLD, FLAG, read } from '../src/net/wire.js';
 
 export const LIMITS = { players: 20, wreckBack: 150e3, leftBehind: 8 * 60e3, tick: 100, lobby: 12e3, count: 4e3, raceMax: 10 * 60e3, targetBack: 180e3 };
@@ -11,7 +12,7 @@ const num = (v, a, b) => (Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : a),
 export class Room {
   constructor(name, homes, sites, clock = Date.now) {
     this.forts = sites.forts.map((f, id) => ({ ...f, id, parts: 0 })); this.targets = sites.targets.map((t, i) => ({ ...t, id: i + 1, hp: 100, alive: true, back: 0 }));
-    this.name = name; this.clock = clock; this.people = new Map(); this.race = null; this.ticks = 0; this.sent = 0;
+    this.name = name; this.clock = clock; this.space = new Space(clock); this.born = clock(); this.people = new Map(); this.race = null; this.ticks = 0; this.sent = 0;
     this.cars = homes.map((h, i) => ({ id: i + 1, kind: h.kind, home: h })); for (const v of this.cars) this.#home(v);
   }
   #home(v) { const h = v.home; Object.assign(v, { x: h.x, y: h.y, z: h.z, q: h.q.slice(), fuel: 1, hp: 100, alive: true, owner: 0, seats: new Array(SEATS[v.kind]).fill(0), idle: this.clock(), back: 0, flying: false, moved: false }); }
@@ -29,7 +30,7 @@ export class Room {
     let id = 1; while (this.people.has(id)) id++; let name = clean(m.name, 14) || 'PILOT', n = 2; const base = name.slice(0, 12), used = new Set([...this.people.values()].map((p) => p.name.toLowerCase())); while (used.has(name.toLowerCase())) name = `${base} ${n++}`;
     const p = { id, ws, name, color: Math.floor(num(m.color, 0, 7)), kills: 0, deaths: 0, wins: 0, buf: null, x: 0, z: 0, ride: 0, seat: 0, heard: this.clock(), news: 0, shown: new Map(), loose: new Map(), talk: 0, hits: 0 };
     this.people.set(id, p);
-    this.send(p, { k: 'welcome', id, name, cars: this.cars.map((v) => this.#pack(v)), people: [...this.people.values()].map((o) => this.#card(o)), race: this.#raceCard(), max: LIMITS.players, wall: this.clock(), forts: this.forts.map((f) => f.parts), targets: this.targets.map((t) => this.#mark(t)) }); this.all({ k: 'join', p: this.#card(p) }, p); return p;
+    this.send(p, { k: 'welcome', id, name, cars: this.cars.map((v) => this.#pack(v)), people: [...this.people.values()].map((o) => this.#card(o)), race: this.#raceCard(), max: LIMITS.players, wall: this.clock(), forts: this.forts.map((f) => f.parts), targets: this.targets.map((t) => this.#mark(t)), space: { ...this.space.pack(), fresh: !this.space.settled } }); this.all({ k: 'join', p: this.#card(p) }, p); return p;
   }
 
   leave(p) {
@@ -61,6 +62,7 @@ export class Room {
       for (const o of P) if (o !== p) consider(o.id, o.id, o, o.buf, o.news); for (const v of this.cars) if (v.owner && v.owner !== p.id && !v.seats[0]) consider(100 + v.id, 100 + v.id, v, v.buf, v.news);
       if (!out.length) continue; const b = Buffer.allocUnsafe(1 + out.length * (BYTES + 1)); b[0] = 2; out.forEach(([id, buf], i) => { b[1 + i * (BYTES + 1)] = id; buf.copy(b, 2 + i * (BYTES + 1)); }); this.sent += b.length; p.ws.send(b);
     }
+    this.space.warm(); if (!this.space.settled && now - this.born > 20 * 60e3 && this.space.list.length) this.space.settled = true;
     if (this.ticks % 10 === 0) this.#tidy(now, P); if (this.race) this.#raceTick(now);
   }
   // Nothing is ever lost: wrecks and forgotten vehicles go back to where they belong.
@@ -92,6 +94,8 @@ export class Room {
       case 'burst': return now < (p.gunner || 0) ? this.all({ k: 'burst', by: p.id, x: num(m.x, -1e6, 1e6), y: num(m.y, -100, 2e4), z: num(m.z, -1e6, 1e6) }, p) : undefined;
       // Something moving was caught in a blast. Cars, people and parked things are safe.
       case 'blast': { const o = this.people.get(m.to | 0), w = o?.ride && this.cars[o.ride - 1]; if (!o || o === p || o.seat || !w || CLASS[w.kind] === 'land' || !(now < (p.gunner || 0) || now < (p.bomber || 0))) return; if (now - (p.window || 0) > 1000) { p.window = now; p.hits = 0; } const dmg = num(m.dmg, 0, 100); if ((p.hits += dmg) > 420) return; return this.send(o, { k: 'blast', by: p.id, dmg }); }
+      // ---- space centre: one rocket on the pad, one clock, one list of satellites for everybody ----
+      case 'space': { if (now - (p.spoke || 0) > 1000) { p.spoke = now; p.said = 0; } if (++p.said > 40) return; const o = this.space.apply(m.op, p.name); if (!o) return; if (o.bad) return this.send(p, { k: 'nospace', why: o.bad }); if (!o.quiet && o.o !== 'pad') this.space.settled = true; this.space.take(o); return this.all({ k: 'space', m: o, id: p.id }); }
       case 'chat': { const s = clean(m.s, 140); if (!s || now - p.talk < 400) return; p.talk = now; return this.all({ k: 'chat', by: p.id, s }); }
       case 'race': return this.#raceStart(p, m, now);
       case 'racejoin': { const r = this.race; if (r?.phase === 'lobby' && this.#cls(p) === r.cls && !r.in.has(p.id)) { r.in.add(p.id); this.#raceShow(); } return; }

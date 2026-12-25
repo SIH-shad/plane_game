@@ -141,6 +141,7 @@ function parts(paint) {
 // A mesh with the game's light on it. It also casts a shadow.
 export function paintMesh(geo, shared, plain = true) { const m = materials(shared), o = new THREE.Mesh(geo, plain ? m.plain : m.skin); o.layers.enable(1); o.edge = new THREE.Object3D(); return o; }
 
+export const spaceLight = { uSunD: { value: new THREE.Vector3(0, 1, 0) }, uDay: { value: 1 }, uEarthGlow: { value: 1 } };
 const cache = new Map();
 let mats;
 export function materials(shared) {
@@ -194,6 +195,9 @@ export function materials(shared) {
     // Lamp light for rooms underground: no sun, no haze
     room: new THREE.ShaderMaterial({ uniforms: shared, vertexShader: vert, fragmentShader: COMMON + vary + surface + /* glsl */`
       void main(){ vec3 n=normalize(vN),V=normalize(vV); float d=length(vV); if(vM>1.5&&vM<2.5){ gl_FragColor=vec4(vC*1.8,1.); return; } vec3 a=surface(n,d*uPx); vec3 l=vec3(.42,.40,.44)+vec3(.72,.64,.52)*(n.y*.42+.58); l*=.80+.30*smoothstep(0.,3.,vO.y); { vec2 g=abs(fract((vV+cameraPosition).xz/vec2(7.,6.))-.5); l*=.90+.22*smoothstep(.5,.1,length(g)); } l+=vec3(.10,.07,.04)*n.x; vec3 R=reflect(V,n); float sp=pow(max(R.y,0.),mix(60.,6.,rough)); vec3 c=a*l+emis+vec3(1.,.9,.7)*sp*(f0*.9+.05)*(1.-rough*.6); gl_FragColor=vec4(c*exp(-d*.012),1.); }` }),
+    // Sunlight without air: hard and white on one side, blue light from the Earth below on the other
+    space: new THREE.ShaderMaterial({ uniforms: { ...shared, ...spaceLight }, vertexShader: vert, fragmentShader: COMMON + vary + surface + /* glsl */`
+      uniform vec3 uSunD; uniform float uDay,uEarthGlow; void main(){ vec3 n=normalize(vN),V=normalize(vV); float d=length(vV); if(vM>1.5&&vM<2.5){ gl_FragColor=vec4(vC*1.9,1.); return; } vec3 a=surface(n,d*uPx); float s=max(dot(n,uSunD),0.)*uDay; vec3 l=vec3(.075,.085,.12)*(1.6-.9*uDay)+vec3(.16,.17,.21)*(1.-uDay)*max(dot(n,-V),0.)+vec3(1.72,1.62,1.46)*s+vec3(.20,.34,.55)*uEarthGlow*pow(max(-n.y*.5+.5,0.),1.4); vec3 R=reflect(V,n); float sp=pow(max(dot(R,uSunD),0.),mix(300.,8.,sqrt(rough)))*mix(3.,.15,sqrt(rough))*uDay; float fr=f0+(max(1.-rough,f0)-f0)*pow(1.-max(dot(n,-V),0.),5.); vec3 E=mix(vec3(.01,.012,.02),vec3(.25,.42,.68)*uEarthGlow,smoothstep(.05,-.25,R.y)); gl_FragColor=vec4(a*l+E*fr*(1.-rough*.6)+vec3(1.2,1.1,1.)*sp*(.3+f0*2.),1.); }` }),
     glow: new THREE.ShaderMaterial({ uniforms: shared, vertexShader: 'attribute vec3 color; varying vec3 vC; void main(){ vC=color; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec3 vC; void main(){ gl_FragColor=vec4(vC*1.7,1.); }' }),
     flame: new THREE.ShaderMaterial({ uniforms: { uTime: shared.uTime, uPx: shared.uPx, uBurn: { value: 0 }, uSeed: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, vertexShader: /* glsl */`
       varying float vL; varying vec3 vN,vV; uniform float uBurn,uSeed,uTime;

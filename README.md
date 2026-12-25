@@ -2,7 +2,7 @@
 
 A smooth 3D open world that runs in the browser. Walk, swim, drive, sail and fly around autumn islands at sunset, alone or with up to 20 friends in one shared world.
 
-**Version 0.6**: a whole new look, real towns, bases hidden in the jungle, and helicopters that land on roofs.
+**Version 0.7**: a space centre. Build a real rocket, write its flight program, and put satellites round the real Earth.
 
 **Play:** <https://sih-shad.github.io/plane_game/>
 
@@ -14,11 +14,12 @@ A smooth 3D open world that runs in the browser. Walk, swim, drive, sail and fly
 
 ## Playing together
 
-- Everyone shares the same 118 vehicles. If a friend takes the ship, it is gone from the port for everyone.
+- Everyone shares the same 122 vehicles. If a friend takes the ship, it is gone from the port for everyone.
 - Get in next to a friend: cars, jeeps and speedboats have 4 seats, mini planes, helicopters and bombers have 2. On the ship, walk around on deck while someone sails it.
 - **Dogfights:** friends in jets and helicopters in the air can shoot each other and bombers down. People on foot, in cars, boats or mini planes cannot be shot.
 - **Races:** sit in any vehicle, open the menu (P) and choose **Start a race**. Set a marker on the map first to choose the finish. Friends in the same kind of vehicle press J to join.
 - **Missiles:** friends in the same base build one missile together, each carrying a part. Everyone sees the launch and where it lands. Missiles and bombs can hit friends who are flying a plane or sailing a ship or boat. People on foot, cars and anything parked are always safe, and so is everyone within about 700 m of an airport or 450 m of a port.
+- **Space:** there is one launch pad, one space clock and one sky for everyone. Friends see your countdown and can press J to watch.
 - Wrecks return to their airport or town after two and a half minutes. Vehicles left alone for eight minutes go home too.
 - **Private world:** add a name to the link, such as `https://sih-shad.github.io/plane_game/#our-gang`. Only people with that link meet there.
 
@@ -31,6 +32,36 @@ GitHub Pages serves the game. A small server on [Render](https://render.com) kee
 3. When it says **Live**, check the address it shows. If it is not `https://plane-game-sih-shad.onrender.com`, put the right one in `src/config.js` and push.
 
 On the free plan the server sleeps after 15 quiet minutes, and the first visitor waits about a minute. It includes 5 GB of outgoing data a month. In our tests, 20 people standing together used about 0.4 GB an hour, and small groups use far less.
+
+## Space centre
+
+Dhruba Space Centre is on the coast, marked with a planet on the map. Walk to a desk in the control room (or in the tall hall) and press E. The rocket computer has three steps.
+
+1. **Build.** Choose a satellite, then the stages: engine, number of engines, fuel. Add side boosters if you like. It shows how much speed each stage adds, and the push compared with the weight. The push must be more than 1, and 1.2 or more is good. The three ready rockets all work, so start from one and change it.
+2. **Program.** The rocket does your lines one after the other. Tap a line to add it, then change its numbers. **Test flight** flies it in the computer and shows the height, the speed, what went wrong, and where the fuel went.
+3. **Launch**, and watch. Then open **In space** to see the whole Earth, speed time up, and send a satellite a new program to move it up or down.
+
+### Program words
+
+| Say when | Say what |
+|---|---|
+| `AT HEIGHT 2 KM` | `ENGINE 100` (40 to 100), `ENGINE OFF` |
+| `AT 90 S`, `WAIT 10 MIN` | `HEADING 90` (compass, 90 is east) |
+| `WHEN STAGE EMPTY`, `WHEN BOOSTERS EMPTY` | `TURN 10` (degrees from straight up), `FOLLOW` (nose along the path) |
+| `AT TOP`, `AT BOTTOM` (of the orbit) | `POINT FORWARD` (or `BACK`, `UP`, `DOWN`) |
+| `WHEN TOP 400 KM`, `WHEN BOTTOM 200 KM` | `DROP STAGE`, `DROP BOOSTERS`, `DROP NOSE`, `RELEASE SATELLITE` |
+| `WHEN SPEED 3000 M/S` | `BURN FORWARD 50 M/S` (or `BACK`, `UP`, `DOWN`) |
+| `WHEN HOME 110 DEG AHEAD` | `BURN UNTIL TOP 600 KM`, `BURN UNTIL BOTTOM 300 KM`, `BURN UNTIL ROUND`, `BURN UNTIL ROUND AT 200 KM` |
+
+A line can be only the right side (do it now) or both together: `WHEN STAGE EMPTY DROP STAGE`. Everything after `#` is a note.
+
+### How real is it?
+
+The Earth has its real size, mass and spin. Gravity gets weaker with height. The air is the 1976 US Standard Atmosphere. Engines, fuels and weights are close to real ones, and give less push at sea level than in space. Nothing is scaled down, so a 400 km orbit needs 7,669 m/s and takes 92 minutes, and a satellite 35,786 km up stays above one place.
+
+Simplified: the Earth is a perfect ball, the Sun and Moon do not pull, and the rocket turns at a steady 3 degrees a second instead of being balanced by its engines. The islands stand on the equator at 90° east, in the Indian Ocean.
+
+Space time runs with real time. Speed it up to × 1,000, and it slows down by itself when an engine starts. The free server forgets everything when it sleeps, so every player's browser keeps a copy of the sky and gives it back.
 
 ## Missile bases
 
@@ -64,7 +95,8 @@ Within 45 m the target is destroyed, within 95 m it is damaged. Targets come bac
 - 4 underground missile bases, 6 rafts, 2 old huts and 4 radars to aim at
 - 4 drone ships, 5 drone planes and 3 drone helicopters that travel the world on their own
 - 5 stealth bombers, one at each airport
-- 13 fighter helicopters, at every airport and missile base
+- 14 fighter helicopters, at every airport, every missile base and the space centre
+- A space centre with a launch pad, an assembly hall, a control room and three big antennas
 - 11 towns with streets, shops, flats, houses, market stalls and three rooftop helipads each. 7 of them have a port with speedboats, a ship and a float plane
 - Roads and bridges that join them, and 28 petrol stations
 - Rivers, sea, beaches, forests and mountains you can swim in, drive over and climb
@@ -89,6 +121,7 @@ The game starts at high quality and lowers it by itself if your computer is too 
 | Chat | Enter | | CHAT |
 | Players, go to a friend | Tab | | Menu, Players |
 | Join a race | J | | RACE! |
+| Watch a launch, stop watching | J, E | | WATCH, CLOSE |
 | Change camera | C | Y | CAM |
 | Pause and settings | P or Esc | Start | II |
 | Sound | N | | |
@@ -162,12 +195,18 @@ src/sim/drive.js        cars, boats, ship: tune the numbers in KINDS
 src/sim/flight.js       jet and mini plane: tune JET and MINI
 src/sim/heli.js         helicopter: tune the numbers in HELI
 src/sim/forts.js        missile bases, targets, wind and the missile's flight
+src/sim/orbit.js        the Earth, its air, gravity and orbits, in real units
+src/sim/rocket.js       engines, fuel, weights and the flight of a rocket
+src/sim/program.js      reads the flight program
+src/sim/space.js        satellites, the space clock, ready rockets
+src/sim/centre.js       where the space centre stands and what is on it
 src/sim/traffic.js      drones and their routes
 src/sim/solid.js        what you can stand on and bump into
 src/sim/game.js         getting in and out, fuel, weapons, damage, enemy pilots
 src/render/             sky, sea, land, trees, models, buildings, effects, cameras
 src/render/post.js      shadows, glow, sun rays, quality levels
-src/ui/                 HUD, map, launch desk, cockpit, text
+src/render/space.js     the Earth from space, stars, chase camera
+src/ui/                 HUD, map, launch desk, rocket computer, cockpit, text
 tests/                  "npm test" flies, drives, sails and swims by itself
 ```
 
@@ -183,10 +222,12 @@ After changing anything in the world, run `npm run build`. It also refreshes the
 - [x] 0.4 Fighter helicopters, underground missile bases, launch desk with real sums
 - [x] 0.5 Live radar map, moving targets, stealth bomber with bombs
 - [x] 0.6 New graphics, real towns, jungle bases, rooftop landings
-- [ ] 0.7 Real day and night, a home for everyone, invites, and a database that remembers
-- [ ] 0.8 The big ship: pool, kitchen, fishing, cabins, table tennis
-- [ ] 0.9 People and traffic in the towns
+- [x] 0.7 Space centre: build and program rockets, real orbits, satellites you can move
+- [ ] 0.8 Satellites at work: GPS in cars, planes and missiles, radar that sees further
+- [ ] 0.9 A home for everyone, invites, and a database that remembers
+- [ ] 0.10 The big ship: pool, kitchen, fishing, cabins, table tennis
+- [ ] 0.11 People and traffic in the towns
 
 ## Credits
 
-Rendering uses [three.js](https://threejs.org) (MIT licence, in `vendor/`). The world, models, sound and font are made in code.
+Rendering uses [three.js](https://threejs.org) (MIT licence, in `vendor/`). The world, models, sound and font are made in code. The coastlines of the Earth come from [Natural Earth](https://www.naturalearthdata.com) (public domain).

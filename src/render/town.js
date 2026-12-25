@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Builder, rgb, as, paintMesh } from './jet.js';
 import { gap } from '../sim/places.js';
 import { FORT } from './war.js';
+import { centreBuild } from './centre.js';
 
 const C = (hex, mat = 'matte', k = 1) => as(rgb(hex, k), mat), pick = (L, s) => L[Math.floor(Math.abs(s) * 997) % L.length], dim = (c, k) => ({ r: c.r * k, g: c.g * k, b: c.b * k, m: c.m });
 const DARK = C(0x2b2830), IRON = C(0x3a3940, 'metal'), WHITE = C(0xe6e0d8), STEEL = C(0xa09ea6, 'metal'), RED = C(0xb8382f, 'paint'), YELLOW = C(0xe0a030, 'paint'), WOOD = C(0x8a5a38, 'wood'), OAK = C(0x5d3a26, 'wood'), CONC = C(0xb5aea6, 'concrete'), CONC2 = C(0x8b868a, 'concrete'), BRICK = C(0x9a5240, 'brick'), GLASS = C(0x4a6f9e, 'glass'), GLOW = C(0xffd9a0, 'lamp'), TAR = C(0x5a565c, 'concrete');
@@ -60,6 +61,7 @@ const BUILD = { ...FORT,
   lighthouse(b) { for (let i = 0; i < 6; i++) b.post(0, i * 3.4 - 1, i * 3.4 + 2.4, 0, 3 - i * 0.24, 2.76 - i * 0.24, i % 2 ? RED : WHITE, 18); b.post(0, -5, -0.6, 0, 3.8, 3.6, CONC2, 18); b.post(0, 19.0, 19.5, 0, 2.6, 2.7, IRON, 18); for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283; b.box(Math.sin(a) * 2.6, 20.0, Math.cos(a) * 2.6, 0.03, 0.5, 0.03, IRON); } b.post(0, 20.44, 20.52, 0, 2.63, 2.63, IRON, 18); b.post(0, 19.5, 22, 0, 0.75, 0.75, GLOW, 10); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; b.box(Math.sin(a) * 1.35, 20.75, Math.cos(a) * 1.35, 0.05, 1.25, 0.05, IRON); } b.post(0, 22, 23.8, 0, 1.7, 0.05, RED, 18); b.post(0, 23.7, 25, 0, 0.05, 0.03, IRON, 6); door(b, 0, -2.98, 1.0, 2.1, OAK); for (const y of [6, 12]) b.box(0, y, -2.9 + y * 0.07, 0.3, 0.5, 0.1, GLASS); },
 };
 BUILD.sock = (b) => { b.post(0, 0, 6, 0, 0.12, 0.08, WHITE, 8); const O = C(0xe2662c, 'cloth'), n = 10; for (let i = 0; i < 5; i++) { const x0 = 0.12 + i * 0.6, x1 = x0 + 0.6, r0 = 0.40 - i * 0.05, r1 = r0 - 0.05, P = (k, x, r) => { const a = k / n * 6.2832; return [x, 5.7 - x * 0.08 + Math.sin(a) * r, Math.cos(a) * r]; }; for (let k = 0; k < n; k++) { b.quad(P(k, x0, r0), P(k, x1, r1), P(k + 1, x1, r1), P(k + 1, x0, r0), i % 2 ? WHITE : O); b.quad(P(k + 1, x0, r0), P(k + 1, x1, r1), P(k, x1, r1), P(k, x0, r0), i % 2 ? WHITE : O); } } };
+Object.assign(BUILD, centreBuild({ flat, parapet, around, base, door }));
 
 export class Town {
   constructor(scene, world, shared) {

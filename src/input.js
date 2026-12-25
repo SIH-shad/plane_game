@@ -15,7 +15,7 @@ export class Input {
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     const stop = () => { this.keys.clear(); this.btn = {}; this.held = {}; this.thumb = null; this.edge = { x: 0, y: 0 }; this.on.blur?.(); };
     addEventListener('blur', stop); document.addEventListener('visibilitychange', () => document.hidden && stop());
-    document.addEventListener('pointerlockchange', () => { const was = this.locked; this.locked = document.pointerLockElement === el; if (was && !this.locked && !this.letGo) this.on.blur?.(); this.letGo = false; });
+    document.addEventListener('pointerlockchange', () => { const was = this.locked; this.locked = document.pointerLockElement === el; if (this.locked && this.menu) { this.free(); return; } /* a menu opened in the meantime */ if (was && !this.locked && !this.letGo) this.on.blur?.(); this.letGo = false; });
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     this.lock = () => { if (this.touch || this.locked) return; try { el.requestPointerLock?.()?.catch?.(() => {}); } catch { /* the mouse still works without it */ } };
     this.free = () => { if (this.locked) { this.letGo = true; document.exitPointerLock?.(); } };
