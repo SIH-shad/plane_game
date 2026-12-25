@@ -2,7 +2,7 @@
 
 A pixel-art open world that runs in the browser. Walk, swim, drive, sail and fly around autumn islands at sunset, alone or with up to 20 friends in one shared world.
 
-**Version 0.4**: fighter helicopters and underground missile bases.
+**Version 0.5**: live radar, moving targets and a stealth bomber.
 
 **Play:** <https://sih-shad.github.io/plane_game/>
 
@@ -14,11 +14,11 @@ A pixel-art open world that runs in the browser. Walk, swim, drive, sail and fly
 
 ## Playing together
 
-- Everyone shares the same 101 vehicles. If a friend takes the ship, it is gone from the port for everyone.
-- Get in next to a friend: cars, jeeps and speedboats have 4 seats, mini planes and helicopters have 2. On the ship, walk around on deck while someone sails it.
-- **Dogfights:** friends in jets and helicopters in the air can shoot each other down. People on foot, in cars, boats or mini planes cannot be shot.
+- Everyone shares the same 106 vehicles. If a friend takes the ship, it is gone from the port for everyone.
+- Get in next to a friend: cars, jeeps and speedboats have 4 seats, mini planes, helicopters and bombers have 2. On the ship, walk around on deck while someone sails it.
+- **Dogfights:** friends in jets and helicopters in the air can shoot each other and bombers down. People on foot, in cars, boats or mini planes cannot be shot.
 - **Races:** sit in any vehicle, open the menu (P) and choose **Start a race**. Set a marker on the map first to choose the finish. Friends in the same kind of vehicle press J to join.
-- **Missiles:** friends in the same base build one missile together, each carrying a part. Everyone sees the launch and where it lands. Missiles only destroy practice targets and radars, never people or vehicles.
+- **Missiles:** friends in the same base build one missile together, each carrying a part. Everyone sees the launch and where it lands. Missiles and bombs can hit friends who are flying a plane or sailing a ship or boat. People on foot, cars and anything parked are always safe, and so is everyone within about 700 m of an airport or 450 m of a port.
 - Wrecks return to their airport or town after two and a half minutes. Vehicles left alone for eight minutes go home too.
 - **Private world:** add a name to the link, such as `https://sih-shad.github.io/plane_game/#our-gang`. Only people with that link meet there.
 
@@ -42,8 +42,17 @@ There are four, marked with a rocket on the map. Each has two helicopters on top
 4. **Calculate.** Pick an angle and read S and T from the table on the desk.
    - `speed = √(distance × 10 ÷ S)`
    - `time = speed × T`
-   - The wind carries the missile `wind × time` metres. Aim that far the other way.
+   - The wind carries the missile `wind × time` metres. Aim that far the other way. The wind changes every 10 minutes. The desk warns you 3 minutes before, so do the sums again after it changes.
 5. **Launch.** Type direction, angle and speed, press L, and follow it down. The desk tells you how far you missed, so you can correct the next one.
+
+**Moving targets.** The map is a live radar: an arrow for every drone and every friend who is flying or sailing.
+
+1. Click an arrow. You see its speed, direction, height and its route as dots.
+2. Click a dot ahead of it to choose where to meet it. **Gets there in** starts counting down.
+3. Do the same sums for that spot. For something that flies, use `distance + height × C` instead of the distance, and take 1 second off the time.
+4. Press L when **Gets there in** equals your missile's time.
+
+Next to something that flies, the missile goes off by itself as it passes, up to 180 m away.
 
 Example: a target 1,614 m away at 55° has S = 0.94, so speed = √(16,140 ÷ 0.94) = 131 m/s and time = 131 × 0.16 = 21 s. A wind of 6 m/s moves it about 126 m.
 
@@ -53,6 +62,8 @@ Within 45 m the target is destroyed, within 95 m it is damaged. Targets come bac
 
 - 5 airports with runways, hangars, jets, mini planes and cars
 - 4 underground missile bases, 6 rafts, 2 old huts and 4 radars to aim at
+- 4 drone ships, 5 drone planes and 3 drone helicopters that travel the world on their own
+- 5 stealth bombers, one at each airport
 - 13 fighter helicopters, at every airport and missile base
 - 7 towns with houses and shops, each with a port, speedboats, a ship and a float plane
 - Roads and bridges that join them, and 26 petrol stations
@@ -108,6 +119,18 @@ The world is 16 km across and wraps round, so you never reach an edge.
 
 Let go of everything and it hovers. Hold X over flat ground to land.
 
+### Bomber
+
+A big flying wing with 16 bombs, parked at every airport. Fly it like a jet. **You choose where to bomb**, in any of these ways:
+
+- **Bombsight:** press C. Move the mouse to look around (WASD still flies), and left click the exact spot. On a phone, tap the spot.
+- **Map:** press M and click anywhere in the world.
+- **Targets:** press T to go through rafts, huts, radars and ships, starting with those ahead of you.
+
+Then fly towards it and press **F** (or right click, or Space). Hold it for more bombs. Bombs steer to your spot when it is in reach. If you hold F too early, they wait and drop as soon as they can reach it. With no spot chosen, bombs fall straight down to the green ring.
+
+Radar cannot see the bomber until its doors open, and then for 8 seconds after each drop.
+
 ### Landing a plane
 
 Press L, line up with the green runway marks, and let go. Near the ground the plane settles by itself. Then hold S to stop.
@@ -135,6 +158,7 @@ src/sim/drive.js        cars, boats, ship: tune the numbers in KINDS
 src/sim/flight.js       jet and mini plane: tune JET and MINI
 src/sim/heli.js         helicopter: tune the numbers in HELI
 src/sim/forts.js        missile bases, targets, wind and the missile's flight
+src/sim/traffic.js      drones and their routes
 src/sim/solid.js        what you can stand on and bump into
 src/sim/game.js         getting in and out, fuel, weapons, damage, enemy pilots
 src/render/             sky, sea, land, trees, models, buildings, effects, cameras
@@ -152,9 +176,10 @@ After changing anything in the world, run `npm run build`. It also refreshes the
 - [x] 0.2 Open world: on foot, cars, boats, ship, mini plane, airports, towns, roads, fuel, map
 - [x] 0.3 Online: one shared world for 20, passengers, chat, dogfights, races
 - [x] 0.4 Fighter helicopters, underground missile bases, launch desk with real sums
-- [ ] 0.5 Real day and night, a home for everyone, invites, and a database that remembers
-- [ ] 0.6 The big ship: pool, kitchen, fishing, cabins, table tennis
-- [ ] 0.7 People and traffic in the towns
+- [x] 0.5 Live radar map, moving targets, stealth bomber with bombs
+- [ ] 0.6 Real day and night, a home for everyone, invites, and a database that remembers
+- [ ] 0.7 The big ship: pool, kitchen, fishing, cabins, table tennis
+- [ ] 0.8 People and traffic in the towns
 
 ## Credits
 

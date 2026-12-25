@@ -33,6 +33,44 @@ export class HeliModel extends THREE.Group {
   pose(v, dt) { const f = v.flight, want = f.dead ? (f.landed ? 0 : 0.35) : f.landed ? (f.throttle > 0.05 ? 0.3 + f.throttle : 0) : 1; this.rate += (want - this.rate) * (1 - Math.exp(-1.3 * dt)); this.turn += this.rate * dt * 26; this.rotor.rotation.y = this.turn; this.tail.rotation.x = this.turn * 2.3; const fast = this.rate > 0.62; this.disc.visible = this.disc2.visible = fast; this.rotor.visible = this.tail.visible = !fast; this.gun.rotation.x = f.aim - (f.pitch || 0); }
 }
 
+// ---------- the bomber: a flying wing of our own ----------
+const PLUM = rgb(0x4b4462), PLUM2 = rgb(0x3a3450), PLUM3 = rgb(0x665d82), GOLD = rgb(0xf2b632);
+const RIBS = [[0, -9.4, 5.6, 1.25], [2.6, -7.0, 4.3, 1.15], [5.4, -4.2, 3.0, 0.75], [10.5, 0.9, 5.2, 0.4], [15.6, 6.0, 8.0, 0.1]]; // out along the wing: how far, front edge, back edge, thickness
+const wing = () => once('bomber', (b) => {
+  for (const s of [-1, 1]) for (let i = 0; i < RIBS.length - 1; i++) { const A = RIBS[i], B = RIBS[i + 1], P = (R, k, up) => { const z = R[1] + (R[2] - R[1]) * k, y = [0, 1, 0.55, 0][[0, 0.34, 0.72, 1].indexOf(k)] * R[3] * (up ? 1 : -0.55); return [s * R[0], y, z]; }, K = [0, 0.34, 0.72, 1];
+    for (let j = 0; j < 3; j++) for (const up of [1, 0]) { const q = [P(A, K[j], up), P(B, K[j], up), P(B, K[j + 1], up), P(A, K[j + 1], up)], c = up ? (i === 3 ? RED : j === 0 ? PLUM3 : (i + j) % 2 ? PLUM : PLUM2) : PLUM2; (s > 0) === !!up ? b.quad(q[3], q[2], q[1], q[0], c) : b.quad(...q, c); } }
+  b.loft([{ z: -9.2, y: 0.1, w: 0.3, h: 0.2 }, { z: -7.4, y: 0.55, w: 1.1, h: 0.75 }, { z: -4.6, y: 0.8, w: 1.5, h: 1.05 }, { z: -0.5, y: 0.75, w: 1.5, h: 0.9 }, { z: 4.6, y: 0.3, w: 0.7, h: 0.3 }], 12, (a, i) => (Math.sin(a) > 0.4 ? PLUM3 : PLUM));
+  b.loft([{ z: -7.9, y: 0.75, w: 0.5, h: 0.3 }, { z: -7.0, y: 1.05, w: 0.85, h: 0.5 }, { z: -5.9, y: 1.35, w: 0.75, h: 0.55 }, { z: -5.2, y: 1.45, w: 0.5, h: 0.4 }], 10, (a, i) => (i === 1 ? GLINT : GLASS));
+  for (const s of [-1, 1]) { b.loft([{ z: -4.6, y: 0.75, w: 0.7, h: 0.35 }, { z: -3.6, y: 0.9, w: 0.95, h: 0.6 }, { z: 0.6, y: 0.8, w: 0.95, h: 0.55 }, { z: 2.9, y: 0.45, w: 0.75, h: 0.28 }], 10, (a, i) => (i === -1 ? DARK : i === -2 ? ORANGE : Math.sin(a) > 0.4 ? PLUM3 : PLUM), s * 3.2);
+    b.plate([[s * 5.6, 0.2, 1.4, 0.08], [s * 6.5, 1.7, 3.6, 0.05], [s * 6.5, 1.7, 4.6, 0.05], [s * 5.6, 0.2, 3.7, 0.08]], [1, 0], RED, RED); b.box(s * 1.0, 0.98, 1.6, 0.05, 0.05, 1.8, GOLD); }
+});
+export class BomberModel extends THREE.Group {
+  constructor(shared) {
+    super(); const m = (g) => { const o = paintMesh(g, shared); this.add(o); return o; }; m(wing()); this.doors = [-1, 1].map((s) => { const o = m(once('baydoor', (b) => b.box(0, -0.55, 0, 0.05, 0.55, 2.4, PLUM3, GOLD))); o.position.set(s * 1.35, -0.6, -0.6); return o; });
+    this.gear = m(once('bombergear', (b) => { for (const [x, z] of [[0, -6.4], [-3.2, 1.2], [3.2, 1.2]]) { b.box(x, -1.2, z, 0.1, 0.75, 0.1, STEEL); b.box(x, -2.1, z, 0.28, 0.4, 0.5, DARK); } })); this.open = 0; this.traverse((o) => { o.frustumCulled = false; });
+  }
+  pose(v, dt, open) { this.gear.visible = v.flight.gear > 0.3; this.open += ((open ? 1 : 0) - this.open) * (1 - Math.exp(-6 * dt)); this.doors.forEach((d, i) => { d.visible = this.open > 0.05; d.scale.y = this.open; d.rotation.z = (i ? 1 : -1) * 0.25 * this.open; }); }
+}
+const BOMB = () => once('bomb', (b) => { b.loft([{ z: -1.3, y: 0, w: 0.06, h: 0.06 }, { z: -0.9, y: 0, w: 0.3, h: 0.3 }, { z: 0.4, y: 0, w: 0.32, h: 0.32 }, { z: 1.2, y: 0, w: 0.12, h: 0.12 }], 8, (a, i) => (i <= 0 ? RED : DARK)); b.box(0, 0, 1.15, 0.42, 0.03, 0.25, GOLD); b.box(0, 0, 1.15, 0.03, 0.42, 0.25, GOLD); });
+
+// ---------- drones ----------
+const DRONE = {
+  plane: () => once('droneplane', (b) => { b.loft([{ z: -5.6, y: 0, w: 0.25, h: 0.25 }, { z: -4.6, y: 0.05, w: 0.75, h: 0.8 }, { z: 1.8, y: 0.1, w: 0.85, h: 0.95 }, { z: 6.2, y: 0.6, w: 0.22, h: 0.28 }], 10, (a, i) => (i <= 0 ? ORANGE : Math.sin(a) > 0.2 ? WHITE : CONC2)); b.box(0, 0.95, -1.2, 8.6, 0.13, 1.05, ORANGE, WHITE); for (const s of [-1, 1]) { b.box(s * 8.1, 0.96, -1.2, 0.55, 0.15, 1.08, RED); b.loft([{ z: -3.3, y: 0.7, w: 0.2, h: 0.2 }, { z: -2.6, y: 0.7, w: 0.42, h: 0.42 }, { z: 0.2, y: 0.75, w: 0.3, h: 0.3 }], 8, () => CONC2, s * 3.1); } b.box(0, 0.75, 5.6, 2.7, 0.09, 0.6, ORANGE, WHITE); b.box(0, 1.75, 5.8, 0.09, 1.2, 0.65, ORANGE); b.box(0, 0.35, -4.95, 0.28, 0.16, 0.1, YELLOW); }),
+  ship: () => once('droneship', (b) => { const R = [[-34, 0.3], [-28, 4.2], [-20, 6.2], [28, 6.4], [33, 5.2]], HULLC = rgb(0xa8433a), LOW = rgb(0x5c2c3c);
+    for (let i = 0; i < R.length - 1; i++) { const [z0, w0] = R[i], [z1, w1] = R[i + 1]; for (const s of [-1, 1]) for (const [y0, y1, k0, k1, c] of [[-2, 1, 0.78, 0.9, LOW], [1, 5, 0.9, 1, HULLC]]) { const q = [[s * w0 * k0, y0, z0], [s * w1 * k0, y0, z1], [s * w1 * k1, y1, z1], [s * w0 * k1, y1, z0]]; s < 0 ? b.quad(q[0], q[1], q[2], q[3], c) : b.quad(q[3], q[2], q[1], q[0], c); } b.quad([-w1, 5, z1], [w1, 5, z1], [w0, 5, z0], [-w0, 5, z0], CONC2); }
+    const e = 5.2; b.quad([-e * 0.8, -2, 33], [e * 0.8, -2, 33], [e, 5, 33], [-e, 5, 33], HULLC); const C = [ORANGE, TEAL3, YELLOW, WHITE, RED, STEEL, TEAL]; for (let i = 0; i < 6; i++) for (let x = -1; x <= 1; x++) { const n = 1 + (i * 5 + x * 3 + 7) % 3; for (let y = 0; y < n; y++) b.box(x * 3.9, 6.4 + y * 2.7, -17.5 + i * 6.7, 1.8, 1.3, 3.1, C[(i * 3 + x + y * 2 + 9) % 7]); }
+    b.box(0, 9.5, 27, 4.6, 4.5, 2.6, WHITE, CONC); b.box(0, 12.4, 24.3, 4.4, 0.8, 0.1, GLASS); b.box(0, 14.4, 27, 5.8, 0.3, 2.2, RED); b.post(0, 14.6, 19, 27, 0.16, 0.1, STEEL, 6); b.box(0, 18.4, 27, 1.6, 0.14, 0.14, ORANGE); }),
+};
+
+// ---------- scorch marks where something landed ----------
+export class Scars {
+  constructor(scene, shared, world) { this.scene = scene; this.world = world; this.L = []; this.mat = new THREE.ShaderMaterial({ uniforms: shared, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, vertexShader: 'attribute float r; varying float vR; varying vec2 vP; void main(){ vR=r; vP=position.xz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: COMMON + 'varying float vR; varying vec2 vP; void main(){ float k=vR+(vnoise(vP*.55)-.5)*.5; if(k>.75+.35*bayer()) discard; gl_FragColor=vec4(k<.35?vec3(.13,.09,.15):vec3(.24,.17,.20),1.); }' }); }
+  add(p, R) { const w = this.world, pos = [], r = [], ix = [], n = 18, rings = 4; for (let j = 0; j <= rings; j++) for (let i = 0; i < n; i++) { const a = i / n * 6.2832, q = R * j / rings, x = p.x + Math.sin(a) * q, z = p.z + Math.cos(a) * q; pos.push(x - p.x, Math.max(0.05, w.ground(x, z)) + 0.12 - p.y, z - p.z); r.push(j / rings); if (j < rings) { const k = j * n + i, m = j * n + (i + 1) % n; ix.push(k, k + n, m, m, k + n, m + n); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('r', new THREE.Float32BufferAttribute(r, 1)); g.setIndex(ix); const o = new THREE.Mesh(g, this.mat); o.material.side = THREE.DoubleSide; o.frustumCulled = false; o.position.copy(p); this.scene.add(o); this.L.push({ o, t: 0 }); if (this.L.length > 48) this.#drop(0); }
+  #drop(i) { const s = this.L[i]; this.scene.remove(s.o); s.o.geometry.dispose(); this.L.splice(i, 1); }
+  update(dt) { for (let i = this.L.length - 1; i >= 0; i--) { this.L[i].t += dt; if (this.L[i].t > 240) this.#drop(i); } }
+}
+
 // ---------- missile, in four parts lying along z, nose to the front ----------
 const parts = [
   (b) => { b.loft([{ z: 2.6, y: 0, w: 0.52, h: 0.52 }, { z: 4.6, y: 0, w: 0.52, h: 0.52 }, { z: 5.0, y: 0, w: 0.34, h: 0.34 }, { z: 5.4, y: 0, w: 0.44, h: 0.44 }], 12, (a, i) => (i === 2 || i === -2 ? DARK : i === 1 ? STEEL : ORANGE)); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4, c = Math.cos(a), s = Math.sin(a), P = (r, z, t) => [c * r, s * r, z, t]; b.plate([P(0.5, 3.4, 0.03), P(1.25, 4.5, 0.02), P(1.25, 5.1, 0.02), P(0.5, 4.8, 0.03)], [-s, c], RED, RED); } },
@@ -68,12 +106,12 @@ export class Bunker {
     this.g = new THREE.Group(); this.g.visible = false; scene.add(this.g); const room = new THREE.Mesh(shape(rooms), materials(shared).room); this.g.add(room, new THREE.Mesh(shape(lights), materials(shared).glow));
     this.missile = parts.map((_, i) => { const o = new THREE.Mesh(part(i), materials(shared).room); o.position.set(ROOM.cradle[0], 1.62, ROOM.cradle[1]); this.g.add(o); return o; }); this.stock = parts.map((_, i) => { const o = new THREE.Mesh(part(i), materials(shared).room); o.scale.setScalar(0.55); o.position.set(11.15, 0.9, ROOM.racks[i][1] - MID[i] * 0.55); this.g.add(o); return o; });
     // The wall map is a real map, painted once per visit
-    this.cv = document.createElement('canvas'); this.cv.width = 256; this.cv.height = 74; this.tex = new THREE.CanvasTexture(this.cv); this.tex.magFilter = this.tex.minFilter = THREE.NearestFilter; const s = new THREE.Mesh(new THREE.PlaneGeometry(11, 3.18), new THREE.ShaderMaterial({ uniforms: { t: { value: this.tex } }, vertexShader: 'varying vec2 u; void main(){ u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'uniform sampler2D t; varying vec2 u; void main(){ gl_FragColor=texture2D(t,u); }' })); s.position.set(0, 2.85, -19.78); this.g.add(s); this.chart = chart;
+    this.cv = document.createElement('canvas'); this.cv.width = 384; this.cv.height = 111; this.tex = new THREE.CanvasTexture(this.cv); this.tex.magFilter = this.tex.minFilter = THREE.NearestFilter; const s = new THREE.Mesh(new THREE.PlaneGeometry(11, 3.18), new THREE.ShaderMaterial({ uniforms: { t: { value: this.tex } }, vertexShader: 'varying vec2 u; void main(){ u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'uniform sampler2D t; varying vec2 u; void main(){ gl_FragColor=texture2D(t,u); }' })); s.position.set(0, 2.85, -19.78); this.g.add(s); this.chart = chart;
     this.g.traverse((o) => { o.frustumCulled = false; });
   }
   update(war, f, cam) {
     this.g.visible = !!f; if (!f) { this.now = null; return; } const F = war.forts[f.id]; this.g.position.set(cam.x + gap(f.x - cam.x), f.floor, cam.z + gap(f.z - cam.z)); this.g.rotation.y = -f.heading; this.missile.forEach((o, i) => { o.visible = i < F.parts; }); const p = war.g.person.carry; this.stock.forEach((o, i) => { o.visible = p !== i + 1; });
-    const k = `${f.id}${war.targets.map((t) => +t.alive).join('')}${war.flying.length ? Math.floor(war.g.time * 2) : ''}`; if (k !== this.now) { this.now = k; this.chart.wall(this.cv, f, war); this.tex.needsUpdate = true; }
+    const k = Math.floor(performance.now() / 250); if (k !== this.now) { this.now = k; this.chart.wall(this.cv, f, war); this.tex.needsUpdate = true; }
   }
 }
 
@@ -88,19 +126,32 @@ export class Front {
     this.dishes = new Map(); }
   #mesh(kind, ok) { const o = paintMesh(once(`${kind}${ok}`, (b) => SET[kind](b, ok)), this.shared); o.frustumCulled = false; o.edge.frustumCulled = false; return o; }
   update(war, cam, dt, puffs, ribbons, time) {
-    for (const t of war.targets) {
+    for (const t of war.targets) { if (t.mover) { this.#drone(t, cam, dt, puffs, time); continue; }
       const dx = gap(t.x - cam.x), dz = gap(t.z - cam.z), near = Math.hypot(dx, dz) < 5200; let e = this.t.get(t.id); if (!near) { if (e) { e.a.visible = e.b.visible = false; if (e.d) e.d.visible = false; } continue; }
       if (!e) { e = { a: this.#mesh(t.kind, true), b: this.#mesh(t.kind, false), smoke: 0 }; this.scene.add(e.a, e.b); if (t.kind === 'dish') { e.d = paintMesh(once('dishtop', (b) => { b.loft([{ z: -0.7, y: 0, w: 3.4, h: 3.4 }, { z: 0.4, y: 0, w: 2.2, h: 2.2 }, { z: 0.9, y: 0, w: 0.4, h: 0.4 }], 14, (a, i) => (i === -1 ? WHITE : CONC2)); b.loft([{ z: -0.76, y: 0, w: 2.3, h: 2.3 }, { z: -0.7, y: 0, w: 2.3, h: 2.3 }], 14, () => CONC); b.loft([{ z: -0.82, y: 0, w: 1.1, h: 1.1 }, { z: -0.76, y: 0, w: 1.1, h: 1.1 }], 14, () => STEEL); b.box(0, 0, -1.1, 0.09, 0.09, 1.3, DARK); b.box(0, 0, -2.4, 0.3, 0.3, 0.2, RED); }), this.shared); e.d.frustumCulled = e.d.edge.frustumCulled = false; this.scene.add(e.d); } this.t.set(t.id, e); }
       const x = cam.x + dx, z = cam.z + dz, y = t.kind === 'raft' ? Math.sin(time * 0.8 + t.id) * 0.18 : t.y; for (const o of [e.a, e.b]) { o.position.set(x, y, z); o.rotation.y = -t.heading; } e.a.visible = t.alive; e.b.visible = !t.alive; if (e.d) { e.d.visible = t.alive; e.d.position.set(x, t.y + 10.6, z); e.d.rotation.set(0, time * 0.7 + t.id, 0); }
       if (!t.alive || t.hp < 50) { e.smoke += dt; if (e.smoke > 0.16) { e.smoke = 0; puffs.add(0, { x: x + Math.random() * 4 - 2, y: y + 2, z: z + Math.random() * 4 - 2 }, { x: 2, y: 9, z: 1 }, 2, 3.2, 3.6, 0.85); if (!t.alive && Math.random() < 0.5) puffs.add(1, { x: x + Math.random() * 6 - 3, y: y + 1, z: z + Math.random() * 6 - 3 }, { x: 0, y: 4, z: 0 }, 1.4, 1, 0.5); } }
     }
+    this.fall ||= new Map(); for (const b of war.bombs) { let o = this.fall.get(b); if (!o) { o = paintMesh(BOMB(), this.shared); o.frustumCulled = o.edge.frustumCulled = false; this.scene.add(o); this.fall.set(b, o); } const v = b.vel; o.position.copy(b.pos); A.set(b.pos.x + v.x, b.pos.y + v.y, b.pos.z + v.z); o.up.set(0, 1, 0); o.lookAt(A); o.rotateY(Math.PI); const far = o.position.distanceTo(cam); o.visible = far > 25; o.scale.setScalar(Math.max(1.3, Math.min(5, far / 160))); } for (const [b, o] of this.fall) if (!war.bombs.includes(b)) { this.scene.remove(o); this.fall.delete(b); }
     for (const [s, o] of this.air) if (s.done) { this.scene.remove(o); this.air.delete(s); }
     for (const s of war.flying) { let o = this.air.get(s); if (!o) { o = new THREE.Group(); parts.forEach((_, i) => { const m = paintMesh(part(i), this.shared); m.frustumCulled = m.edge.frustumCulled = false; o.add(m); }); this.scene.add(o); this.air.set(s, o); }
       const p = s.pos, v = s.vel, L = Math.hypot(v.x, v.y, v.z) || 1; o.position.set(p.x, p.y, p.z); A.set(p.x + v.x / L, p.y + v.y / L, p.z + v.z / L); o.up.set(0, Math.abs(v.y / L) > 0.98 ? 0 : 1, Math.abs(v.y / L) > 0.98 ? 1 : 0); o.lookAt(A); o.rotateY(Math.PI); const d = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z); o.scale.setScalar(Math.max(1, Math.min(4, d / 700)));
       s.smoke = (s.smoke || 0) + dt * L; let n = 0; const burn = s.t < 5; while (s.smoke > 9 && n++ < 7) { s.smoke -= 9; const k = (5 + s.smoke) / L; puffs.add(0, { x: p.x - v.x * k, y: p.y - v.y * k, z: p.z - v.z * k }, null, 0.8 + Math.random() * 0.5, burn ? 2.2 : 1.1, burn ? 4 : 2.4, 0); } if (burn) puffs.add(1, { x: p.x - v.x / L * 6, y: p.y - v.y / L * 6, z: p.z - v.z / L * 6 }, { x: v.x, y: v.y, z: v.z }, 1.7, 0, 0.07); }
   }
+  // A drone on its rounds, or going down
+  #drone(t, cam, dt, puffs, time) {
+    const dx = gap(t.x - cam.x), dz = gap(t.z - cam.z), d = Math.hypot(dx, dz); let e = this.t.get(t.id); if (d > 7000) { if (e) e.o.visible = false; return; }
+    if (!e) { const o = t.kind === 'copter' ? new HeliModel(this.shared) : paintMesh(DRONE[t.kind](), this.shared); o.traverse((q) => { q.frustumCulled = false; }); e = { o, gone: t.alive ? 0 : 99, smoke: 0, drop: 0, vy: 0, wake: 0 }; this.scene.add(o); this.t.set(t.id, e); }
+    const o = e.o, S = Math.sin(t.heading), C = Math.cos(t.heading); let x = cam.x + dx, y = t.y, z = cam.z + dz, pitch = 0, roll = t.air ? -t.lean * 0.45 : 0; if (t.alive) { e.gone = e.drop = e.vy = 0; if (!t.air) { y = Math.sin(time * 0.6 + t.id) * 0.25; roll = Math.sin(time * 0.5 + t.id) * 0.012; } o.visible = true; }
+    else { e.gone += dt; if (t.air) { e.vy += 11 * dt; e.drop += e.vy * dt; x += S * t.speed * 0.8 * e.gone; z -= C * t.speed * 0.8 * e.gone; y -= e.drop; pitch = -Math.min(1, e.gone * 0.4); roll += e.gone * 1.4; const g = war_ground(x, z); o.visible = e.gone < 40 && y > g; if (!o.visible && !e.down && e.gone < 40) { e.down = true; puffs.explode({ x, y: g + 2, z }, 1.6); } } else { y = -Math.min(24, e.gone * 1.1); pitch = Math.min(0.4, e.gone * 0.03); roll = Math.min(0.5, e.gone * 0.04); o.visible = e.gone < 24; } }
+    if (t.alive) e.down = false; o.position.set(x, y, z); o.quaternion.setFromAxisAngle(UP, -t.heading).multiply(Q.setFromAxisAngle(RIGHT, pitch)).multiply(Q.setFromAxisAngle(BACK, roll)); if (t.air && t.alive) o.scale.setScalar(Math.max(1, Math.min(2.6, d / 900))); else o.scale.setScalar(1);
+    if (t.kind === 'copter') o.pose({ flight: { landed: false, dead: !t.alive, throttle: 1, aim: 0, pitch: 0 } }, dt); if (o.edge) o.edge.visible = d < 2600;
+    if (o.visible && (!t.alive || t.hp < 60)) { e.smoke += dt; if (e.smoke > 0.07) { e.smoke = 0; puffs.add(0, { x: x + Math.random() * 3 - 1.5, y: y + (t.air ? 0 : 9), z: z + Math.random() * 3 - 1.5 }, { x: 0, y: 5, z: 0 }, 1.8, 3.6, 2.6, 0.85); if (!t.alive) puffs.add(1, { x, y: y + (t.air ? 0 : 7), z }, null, 1.8, 1, 0.4); } }
+    if (t.kind === 'ship' && t.alive && d < 900) { e.wake += dt; if (e.wake > 0.09) { e.wake = 0; for (const s of [-1, 1]) puffs.add(3, { x: x + S * 30 + C * s * 3, y: 0.4, z: z - C * 30 + S * s * 3 }, { x: C * s * 5, y: 4, z: S * s * 5 }, 0.7, 1.8, 0.6); puffs.add(3, { x: x - S * 35 + (Math.random() - 0.5) * 7, y: 0.1, z: z + C * 35 + (Math.random() - 0.5) * 7 }, { x: 0, y: 1, z: 0 }, 0.8, 1.4, 1.6); } }
+  }
 }
-const A = new THREE.Vector3();
+const A = new THREE.Vector3(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), RIGHT = new THREE.Vector3(1, 0, 0), BACK = new THREE.Vector3(0, 0, 1); let war_ground = () => 0;
+export const setGround = (fn) => { war_ground = fn; };
 // Surface buildings of a missile base, drawn together with the towns
 export const FORT = {
   bunker(b) { for (const s of [-1, 1]) b.box(s * 3.6, 0.7, 0, 1.4, 3.7, 4, CONC2, CONC); b.box(0, 0.7, 1.6, 2.3, 3.7, 2.4, CONC2, CONC); b.box(0, 4.6, 0, 5.4, 0.35, 4.4, DARK, CONC); b.box(0, 3.6, -3.6, 2.3, 0.7, 0.4, YELLOW, DARK); b.box(0, 1.45, -0.86, 2.1, 1.45, 0.08, STEEL); b.box(0, 1.45, -0.95, 0.06, 1.45, 0.04, DARK); b.box(1.9, 1.5, -0.98, 0.16, 0.22, 0.05, RED); for (const s of [-1, 1]) for (let i = 0; i < 5; i++) b.box(s * (5.2 + i * 0.9), 0.9 - i * 0.35, 0, 0.5, 1.2, 4, rgb(0x7f8050), rgb(0x9a9a5c)); },

@@ -7,4 +7,4 @@ export function parked(game) {
     const h = v.heading / 2, q = v.spec.land ? v.quat : { x: 0, y: -Math.sin(h), z: 0, w: Math.cos(h) }; return { kind: v.kind, x: r(v.pos.x), y: r(v.spec.sea ? 0 : v.pos.y), z: r(v.pos.z), q: [q.x, q.y, q.z, q.w].map((n) => r(n, 5)) };
   });
 }
-export function sites(game) { const P = game.world.places; return { forts: P.forts.map((f) => ({ x: r(f.x), z: r(f.z) })), targets: P.targets.map((t) => ({ x: r(t.x), z: r(t.z), ...(t.fort === undefined ? {} : { fort: t.fort }) })) }; }
+export function sites(game) { const P = game.world.places; return { forts: P.forts.map((f) => ({ x: r(f.x), z: r(f.z) })), targets: P.targets.map((t) => ({ x: r(t.x), z: r(t.z), ...(t.fort === undefined ? {} : { fort: t.fort }) })).concat(game.war.targets.filter((t) => t.mover).map((t) => ({ x: 0, z: 0, mover: true }))) }; }

@@ -19,11 +19,11 @@ export class Hud {
 
   events(list, me) {
     for (const e of list) {
-      if (e.type === 'lift') this.fade = 1; if (e.type === 'report') this.report = { r: e.r, t: 9 }; if (e.type === 'razed' && e.by === me) this.feed.unshift({ t: 4.5, s: `You destroyed ${e.t.name}`, c: GOLD });
+      if (e.type === 'lift') this.fade = 1; if (e.type === 'bombed' && !e.hit.kill) this.feed.unshift({ t: 4, s: `You damaged ${e.hit.name}`, c: GOLD }); if (e.type === 'report') this.report = { r: e.r, t: 9 }; if (e.type === 'razed' && e.by === me) this.feed.unshift({ t: 4.5, s: `You destroyed ${e.t.name}`, c: GOLD });
       if (e.type === 'hit' && e.by === me) this.hitMark = 0.14;
       if (e.type === 'hit' && e.pilot === me) this.hurt = 0.35;
       if (e.type === 'kill' && e.pilot === me) this.how = e.how;
-      if (e.type === 'kill' && !(e.by === me && e.pilot.remote)) this.feed.unshift({ t: 4.5, s: e.pilot === me ? (e.by ? `${e.by.name} shot you down` : e.how === 'splash' ? 'You hit the water' : e.how === 'wreck' ? 'Your car was wrecked' : 'You hit the ground') : e.by === me ? `You shot down ${e.pilot.name}` : `${e.pilot.name} crashed`, c: e.pilot === me ? RED : e.by === me ? GOLD : DIM });
+      if (e.type === 'kill' && !(e.by === me && e.pilot.remote)) this.feed.unshift({ t: 4.5, s: e.pilot === me ? (e.by ? `${e.by.name} ${e.how === 'sunk' ? 'sank your ship' : 'shot you down'}` : e.how === 'splash' ? 'You hit the water' : e.how === 'wreck' ? 'Your car was wrecked' : 'You hit the ground') : e.by === me ? `You shot down ${e.pilot.name}` : `${e.pilot.name} crashed`, c: e.pilot === me ? RED : e.by === me ? GOLD : DIM });
     }
     this.feed.length = Math.min(this.feed.length, 4);
   }
@@ -36,23 +36,23 @@ export class Hud {
     if (s.screen === 'map') return this.chart.full(c, w, h, game, s.way, input.touch, (...a) => this.#button(...a));
     if (s.screen === 'desk') return this.desk.draw(c, w, h, s, (...a) => this.#button(...a), this.zones);
     if (view.follow) return this.#ride(s, dt);
-    const inside = view.mode === 'cockpit' && game.ride?.kind !== 'heli' && me.alive && fly, base = inside ? this.cockpit.H + 16 : 22;
+    const inside = view.mode === 'cockpit' && !['heli', 'bomber'].includes(game.ride?.kind) && me.alive && fly, base = inside ? this.cockpit.H + 16 : 22;
     // low-altitude warning
     let low = false; if (me.alive && air && !f.gearDown) for (const t of [0.8, 1.6, 2.4]) if (f.pos.y + f.vel.y * t < this.world.surface(f.pos.x + f.vel.x * t, f.pos.z + f.vel.z * t) + 6) low = true;
     this.cockpit.low = low;
     if (game.net) this.#names(game, view);
     if (me.alive && s.way) this.#marker(game, view, s.way);
-    if (me.alive && air) { this.#targets(game, view); this.#aims(game, view); if (f.gearDown && ride.kind !== 'heli') this.#runway(game, view); }
+    if (me.alive && air) { this.#targets(game, view); this.#aims(game, view); if (ride.kind === 'bomber' && !game.seat) this.#sight(s); if (f.gearDown && ride.kind !== 'heli') this.#runway(game, view); }
     if (inside) this.cockpit.draw(c, w, h, game, view, dt);
     if (me.alive && !inside) this.#instruments(game, view, input, s.way);
-    if (me.alive && fly && ride.kind !== 'heli' && input.mode === 'mouse' && s.screen === 'play') { const x = w / 2 + input.aim.x * h * 0.42, y = h / 2 - input.aim.y * h * 0.42; line(c, w / 2, h / 2, x, y, 'rgba(255,247,234,.28)', 2); ring(c, x, y, 5, INK); ring(c, x, y, 4, W); }
+    if (me.alive && fly && ride.kind !== 'heli' && input.mode === 'mouse' && !input.still && s.screen === 'play') { const x = w / 2 + input.aim.x * h * 0.42, y = h / 2 - input.aim.y * h * 0.42; line(c, w / 2, h / 2, x, y, 'rgba(255,247,234,.28)', 2); ring(c, x, y, 5, INK); ring(c, x, y, 4, W); }
     if (low && view.shared.uTime.value % 0.4 < 0.25) text(c, 'PULL UP', w / 2, h * 0.28, RED, 2, 0.5, INK);
     if (this.hurt > 0) { c.fillStyle = `rgba(226,52,52,${this.hurt * 0.9})`; for (const r of [[0, 0, w, 5], [0, h - 5, w, 5], [0, 0, 5, h], [w - 5, 0, 5, h]]) c.fillRect(...r); }
     // score and messages
     const rx = w - 8, fight = game.hunted || me.kills > 0 || (game.net && game.armed); if (fight) { text(c, me.kills, rx, 8, GOLD, 2, 1, INK); text(c, 'KILLS', rx - textWidth(me.kills, 2) - 6, 15, W, 1, 1, INK); }
     this.feed.forEach((m, i) => { m.t -= dt; if (m.t > 0) text(c, m.s, rx - (input.touch ? 30 : 0), 28 + i * 10, m.c, 1, 1, INK); }); this.feed = this.feed.filter((m) => m.t > 0);
     if (me.shield > 0 && me.alive && (game.fighting || (game.net && game.armed && air))) this.#plate(`SHIELD ${Math.ceil(me.shield)}`, w / 2, input.touch && w < h ? h * 0.18 : 12, GREEN);
-    if (!me.alive) { const g = Math.max(1, Math.ceil(RULES.respawn - me.deadFor)); text(c, this.how === 'shot' ? 'SHOT DOWN' : 'CRASHED', w / 2, h * 0.36, RED, 3, 0.5, INK); this.#plate(game.mode === 'dogfight' ? `Back in the air in ${g}` : `Waking up at the airport in ${g}`, w / 2, h * 0.36 + 32); }
+    if (!me.alive) { const g = Math.max(1, Math.ceil(RULES.respawn - me.deadFor)); text(c, this.how === 'shot' ? 'SHOT DOWN' : this.how === 'sunk' ? 'SHIP SUNK' : 'CRASHED', w / 2, h * 0.36, RED, 3, 0.5, INK); this.#plate(game.mode === 'dogfight' ? `Back in the air in ${g}` : `Waking up at the airport in ${g}`, w / 2, h * 0.36 + 32); }
     // Name of the place you have just reached
     const here = me.alive && !(air && f.pos.y > 500) ? game.placeAt(game.body.pos) : null; if (here !== this.here) { this.here = here; if (here) this.banner = { t: 3.2, s: here.name }; } if (this.banner.t > 0) { this.banner.t -= dt; const y = h * 0.16, n = textWidth(this.banner.s, 2) + 20; c.globalAlpha = Math.min(1, this.banner.t * 2); c.fillStyle = 'rgba(27,21,48,.7)'; c.fillRect(Math.round(w / 2 - n / 2), Math.round(y) - 6, n, 26); c.fillStyle = GOLD; c.fillRect(Math.round(w / 2 - n / 2), Math.round(y) + 20, n, 1); text(c, this.banner.s, w / 2, y, W, 2, 0.5); c.globalAlpha = 1; }
     if (game.net) this.#online(s, dt);
@@ -71,11 +71,24 @@ export class Hud {
     if (m.aim && !m.done) { const q = s.view.project(_a.set(m.pos.x + gap(m.aim.x - m.pos.x), this.world.surface(m.aim.x, m.aim.z) + 5, m.pos.z + gap(m.aim.z - m.pos.z))); if (q.on) { ring(c, q.x, q.y, 9, INK); ring(c, q.x, q.y, 8, '#ff7ad0'); } } if (this.report) this.#told(dt, h * 0.2);
   }
   // Where it came down
-  #told(dt, y) { const { c, w } = this, { r } = this.report, side = r.far === undefined ? '' : `${Math.abs(r.far)} M ${r.far < 0 ? 'SHORT' : 'LONG'}, ${Math.abs(r.right)} M TOO FAR ${r.right < 0 ? 'LEFT' : 'RIGHT'}`; this.report.t -= dt; text(c, !r.hit ? 'MISSED' : r.half ? 'DAMAGED' : 'TARGET HIT!', w / 2, y, r.hit && !r.half ? GREEN : GOLD, w > 400 ? 3 : 2, 0.5, INK); this.#plate(r.hit && !r.half ? r.hit : side || 'IT CAME DOWN IN THE WILD', w / 2, y + 28); if (this.report.t <= 0) this.report = null; }
+  #told(dt, y) { const { c, w } = this, { r } = this.report, side = r.near !== undefined ? `IT WENT OFF ${r.near} M FROM THE TARGET` : r.far === undefined ? '' : `${Math.abs(r.far)} M ${r.far < 0 ? 'SHORT' : 'LONG'}, ${Math.abs(r.right)} M TOO FAR ${r.right < 0 ? 'LEFT' : 'RIGHT'}`; this.report.t -= dt; text(c, !r.hit ? 'MISSED' : r.half ? 'DAMAGED' : 'TARGET HIT!', w / 2, y, r.hit && !r.half ? GREEN : GOLD, w > 400 ? 3 : 2, 0.5, INK); this.#plate(r.hit && !r.half ? r.hit : side || 'IT CAME DOWN IN THE WILD', w / 2, y + 28); if (this.report.t <= 0) this.report = null; }
 
   // Things a helicopter or jet can shoot at on the ground
   #aims(game, view) {
-    const { c } = this, me = game.body.pos; if (!game.armed) return; for (const t of game.war.targets) { if (!t.alive) continue; const dx = gap(t.x - me.x), dz = gap(t.z - me.z), d = Math.hypot(dx, dz); if (d > 2600) continue; const q = view.project(_a.set(me.x + dx, t.y + (t.kind === 'dish' ? 16 : 8), me.z + dz)); if (!q.on) continue; this.#plate(`${t.name} ${d < 1000 ? `${Math.round(d)} M` : `${(d / 1000).toFixed(1)} KM`}`, q.x, q.y - 16, '#ff9a4d'); c.fillStyle = INK; c.fillRect(Math.round(q.x) - 11, Math.round(q.y) - 3, 22, 4); c.fillStyle = '#ff9a4d'; c.fillRect(Math.round(q.x) - 10, Math.round(q.y) - 2, Math.round(20 * t.hp / 100), 2); }
+    const { c, h } = this, me = game.body.pos, bomber = game.ride.kind === 'bomber' && !game.seat; if (!game.armed && !bomber) return;
+    const L = []; for (const t of game.war.targets) { if (!t.alive) continue; const dx = gap(t.x - me.x), dz = gap(t.z - me.z), d = Math.hypot(dx, dz); if (d < (bomber ? (t.air ? 2500 : 7000) : t.mover ? 4000 : 2600)) L.push([d, t, dx, dz]); } L.sort((a, b) => a[0] - b[0]);
+    const used = bomber ? [[this.w / 2, view.mode === 'top' ? (this.w < 420 ? 88 : 26) : h * 0.25, 240], [this.w / 2, this.h / 2 + 32, view.mode === 'top' ? 130 : 0]] : []; // nearest first; names that would cover each other are left out
+    for (const [d, t, dx, dz] of L) { const q = view.project(_a.set(me.x + dx, t.y + ({ dish: 16, ship: 19 }[t.kind] || 8), me.z + dz)); if (!q.on) continue; const s = `${t.name} ${d < 1000 ? `${Math.round(d)} M` : `${(d / 1000).toFixed(1)} KM`}`, n = textWidth(s) + 14, y = q.y - 16; if (!used.some((u) => Math.abs(u[0] - q.x) < (u[2] + n) / 2 && Math.abs(u[1] - y) < 17)) { used.push([q.x, y, n]); this.#plate(s, q.x, y, '#ff9a4d'); } c.fillStyle = INK; c.fillRect(Math.round(q.x) - 11, Math.round(q.y) - 3, 22, 4); c.fillStyle = '#ff9a4d'; c.fillRect(Math.round(q.x) - 10, Math.round(q.y) - 2, Math.round(20 * t.hp / 100), 2); }
+  }
+
+  // Bomber: the spot you chose, and whether it is in reach
+  #sight(s) {
+    const { c, w, h } = this, { game, view, input } = s, f = game.ride.flight, W_ = game.war, touch = input.touch, top = view.mode === 'top', y = top ? (w < 420 ? 88 : 26) : h * 0.25, p = W_.pick, P = '#ff7ad0', cross = (x, y, r, col) => { for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { line(c, x + a * r, y + b * r, x + a * (r + 8), y + b * (r + 8), INK); line(c, x + a * (r + 1), y + b * (r + 1), x + a * (r + 7), y + b * (r + 7), col); } };
+    if (top) { const x = Math.round(w / 2), Y = Math.round(h / 2), on = p && view.held; if (!on) { for (const [r, k] of [[12, INK], [11, P], [10, INK]]) ring(c, x, Y, r, k); cross(x, Y, 11, P); c.fillStyle = INK; c.fillRect(x - 2, Y - 2, 5, 5); c.fillStyle = P; c.fillRect(x - 1, Y - 1, 3, 3); const n = view.gaze && W_.near(view.gaze, 60); this.#plate(`${touch ? 'TAP ANYWHERE' : 'CLICK'} TO BOMB ${touch ? 'THERE' : n ? n.name : 'THIS SPOT'}`, x, Y + 32, n ? GOLD : W); } if (!touch) text(c, 'MOUSE   LOOK AROUND      WASD   FLY', x, h - 14, DIM, 1, 0.5, INK); }
+    if (!p && top) return; if (!p) { const S = W_.sight(f), q = view.project(_a.set(S.x, S.y, S.z)); if (q.on) { const x = Math.round(q.x), Y = Math.round(q.y); ring(c, x, Y, 8, INK); ring(c, x, Y, 7, GREEN); cross(x, Y, 8, GREEN); } if (!top) this.#plate(touch ? 'TAP THE GROUND TO CHOOSE WHERE TO BOMB' : w > 400 ? 'CHOOSE WHERE TO BOMB:  C BOMBSIGHT   M MAP   T TARGETS' : 'C BOMBSIGHT   M MAP   T TARGETS', w / 2, y, GOLD); return; }
+    const k = W_.solve(f, p), me = f.pos, q = view.project(_a.set(me.x + gap(p.x - me.x), p.t ? p.t.y + 2 : this.world.surface(p.x, p.z), me.z + gap(p.z - me.z))); if (q.on) { const x = Math.round(q.x), Y = Math.round(q.y), r = 13, col = k.ok ? RED : P; for (const a of [-1, 1]) for (const b of [-1, 1]) { line(c, x + a * r, Y + b * r, x + a * (r - 6), Y + b * r, col); line(c, x + a * r, Y + b * r, x + a * r, Y + b * (r - 6), col); } c.fillStyle = col; c.fillRect(x - 1, Y - 1, 3, 3); }
+    const name = p.name || 'YOUR SPOT', km = Math.hypot(k.ahead, k.right), far = km < 1000 ? `${Math.round(km)} M` : `${(km / 1000).toFixed(1)} KM`; if (k.ok) { text(c, game.player.missiles ? 'IN REACH' : 'NO BOMBS LEFT', w / 2, y - 6, RED, 2, 0.5, INK); this.#plate(`${touch ? 'BOMB' : 'F'}   BOMB ${name}`, w / 2, y + 17, GOLD); return; }
+    const turn = Math.abs(k.right) > 200 && Math.abs(k.right) > k.ahead * 0.12; this.#plate(`${name}   ${far}   ${k.low ? 'FLY HIGHER' : k.ahead < 0 || k.a < 0 ? 'TOO LATE, FLY ROUND AGAIN' : turn ? `TURN ${k.right > 0 ? 'RIGHT' : 'LEFT'}` : `IN REACH IN ${Math.ceil(k.wait)} S`}`, w / 2, y, W);
   }
 
   // Friends' names float over them, with what they just said
@@ -177,7 +190,7 @@ export class Hud {
     const speed = Math.round(Math.abs(ride.speed) * 3.6); text(c, speed, x, y, W, 2, 0, INK); text(c, 'KM/H', x + textWidth(speed, 2) + 5, y + 7, DIM, 1, 0, INK);
     text(c, fly ? `ALT ${Math.round(f.pos.y)} M` : ride.spec.label, x, y + 19, W, 1, 0, INK);
     const hp = fly ? me.hp : ride.hp; bar(y + 31, hp / 100, hp < 35 ? RED : GREEN); const lowFuel = ride.fuel < 0.25, blink = lowFuel && view.shared.uTime.value % 0.6 < 0.3; bar(y + 38, ride.fuel, lowFuel ? RED : GOLD); text(c, 'FUEL', x + 66, y + 37, blink ? RED : lowFuel ? W : GOLD, 1, 0, INK);
-    if (!input.touch && ride.kind === 'heli' && !game.seat) { const bx = w - 9, n = RULES.rockets; for (let i = 0; i < n; i++) { const X = bx - (i % 7) * 6 - 3, Y = h - 24 + Math.floor(i / 7) * 9, on = i < me.missiles; c.fillStyle = INK; c.fillRect(X - 1, Y - 1, 5, 9); c.fillStyle = on ? W : '#5b5280'; c.fillRect(X, Y, 3, 7); c.fillStyle = on ? RED : '#5b5280'; c.fillRect(X, Y, 3, 2); } text(c, 'ROCKETS', bx, h - 36, DIM, 1, 1, INK); }
+    if (!input.touch && (ride.kind === 'heli' || ride.kind === 'bomber') && !game.seat) { const bomb = ride.kind === 'bomber', bx = w - 9, n = bomb ? RULES.bombs : RULES.rockets, per = n / 2; for (let i = 0; i < n; i++) { const X = bx - (i % per) * 6 - 3, Y = h - 24 + Math.floor(i / per) * 9, on = i < me.missiles; c.fillStyle = INK; c.fillRect(X - 1, Y - 1, 5, 9); c.fillStyle = on ? W : '#5b5280'; c.fillRect(X, Y, 3, 7); c.fillStyle = on ? RED : '#5b5280'; c.fillRect(X, Y, 3, 2); } text(c, bomb ? (game.war.bay > 0 ? 'BOMBS   SEEN BY RADAR' : 'BOMBS   HIDDEN') : 'ROCKETS', bx, h - 36, bomb && game.war.bay > 0 ? RED : DIM, 1, 1, INK); }
     else if (!input.touch && fly && game.armed) { const bx = w - 9; for (let i = 0; i < RULES.missileMax; i++) { const X = bx - i * 7 - 3, Y = h - 22, on = i < me.missiles; c.fillStyle = INK; c.fillRect(X - 2, Y - 2, 6, 17); c.fillStyle = on ? W : '#5b5280'; c.fillRect(X, Y, 2, 12); c.fillStyle = on ? RED : '#5b5280'; c.fillRect(X, Y, 2, 3); c.fillRect(X - 1, Y + 10, 4, 2); } text(c, 'MISSILES', bx, h - 34, DIM, 1, 1, INK); }
   }
 
@@ -188,7 +201,7 @@ export class Hud {
     text(c, 'PLANE GAME', w / 2, y, W, big, 0.5, INK);
     const F = s.finder, up = F.state === 'up', show = F.state !== 'off' && F.state !== 'old', B = [...(show ? [['online', up ? `PLAY ONLINE  ${F.players}/${F.max}` : 'PLAY ONLINE', true]] : []), ['explore', show ? 'EXPLORE ALONE' : 'EXPLORE THE WORLD', !show], ['dogfight', show ? 'DOGFIGHT BOTS' : 'DOGFIGHT', false]];
     const by = Math.round(y + big * 7 + 14), bw = 124, wide = w > B.length * (bw + 8); B.forEach(([id, l, hot], i) => this.#button(id, wide ? w / 2 - (B.length * (bw + 8) - 8) / 2 + i * (bw + 8) : w / 2 - bw / 2, by + (wide ? 0 : i * 26), bw, 22, l, hot)); if (F.state === 'looking') text(c, 'WAKING THE ONLINE SERVER...', w / 2, by + (wide ? 28 : B.length * 26 + 3), W, 1, 0.5, INK);
-    const K = s.input.touch ? [['LEFT THUMB', 'MOVE AND STEER'], ['RIGHT SIDE', 'LOOK AROUND'], ['BUTTONS', 'CHANGE WITH WHAT YOU DRIVE']] : [['WASD OR ARROWS', 'WALK, DRIVE, SAIL, FLY'], ['MOUSE', 'LOOK, OR STEER A PLANE'], ['E', 'GET IN AND OUT'], ['SHIFT', 'RUN, BOOST'], ['SPACE', 'JUMP, HANDBRAKE, GUNS'], ['M', 'MAP'], ['L', 'LAND A PLANE'], ['SPACE, X', 'HELICOPTER UP, DOWN'], ['F', 'ROCKETS, MISSILES'], ['B', 'PARACHUTE OUT'], ['C', 'CHANGE CAMERA'], ['P', 'PAUSE AND SETTINGS'], ...(show ? [['ENTER, TAB', 'CHAT, PLAYERS']] : [])];
+    const K = s.input.touch ? [['LEFT THUMB', 'MOVE AND STEER'], ['RIGHT SIDE', 'LOOK AROUND'], ['BUTTONS', 'CHANGE WITH WHAT YOU DRIVE']] : [['WASD OR ARROWS', 'WALK, DRIVE, SAIL, FLY'], ['MOUSE', 'LOOK, OR STEER A PLANE'], ['E', 'GET IN AND OUT'], ['SHIFT', 'RUN, BOOST'], ['SPACE', 'JUMP, HANDBRAKE, GUNS'], ['M', 'MAP'], ['L', 'LAND A PLANE'], ['SPACE, X', 'HELICOPTER UP, DOWN'], ['F', 'ROCKETS, MISSILES, BOMBS'], ['B', 'PARACHUTE OUT'], ['C', 'CHANGE CAMERA'], ['P', 'PAUSE AND SETTINGS'], ...(show ? [['ENTER, TAB', 'CHAT, PLAYERS']] : [])];
     // Two columns of controls on wide screens, one on phones held upright
     const cols = w > 460 && K.length > 3 ? 2 : 1, rows = Math.ceil(K.length / cols), cw = cols === 2 ? Math.min(250, w / 2 - 6) : 0, y0 = h - rows * 11 - 5;
     c.fillStyle = 'rgba(27,21,48,.72)'; c.fillRect(0, y0 - 7, w, h);
@@ -208,7 +221,7 @@ export class Hud {
     if (v && game.seat) { b('use', w - 40, h - 42, 26, 'GET OUT'); }
     else if (v?.kind === 'heli') { b('up', w - 34, h - 104, 20, 'UP', t.up); b('down', w - 34, h - 58, 18, 'DOWN', t.down); if (air) { b('gun', w - 84, h - 34, 25, 'GUN', t.gun); b('missile', w - 86, h - 88, 20, 'RKT', t.missile); b('boost', w - 134, h - 24, 17, 'FAST', t.boost); } else b('use', w - 92, h - 34, 22, 'GET OUT'); }
     else if (!v) { const A = game.war.action(); if (A && !A.no) b('use', w - 100, h - 34, 22, 'DO IT', true); b('jump', w - 40, h - 42, 26, 'JUMP', t.jump); if (!A && game.nearRide()) b('use', w - 100, h - 34, 22, 'GET IN', true); }
-    else if (v.spec.plane) { if (air) { if (v.kind === 'jet') { b('gun', w - 40, h - 42, 28, 'GUN', t.gun); b('missile', w - 94, h - 28, 20, 'MSL', t.missile); } b('boost', w - 32, h - 98, 20, 'BOOST', t.boost); b('gear', w - 84, h - 76, 18, 'LAND', v.flight.gearDown); b('bail', w - 124, h - 60, 13, 'OUT'); } else { b('boost', w - 42, h - 46, 28, 'GO', t.boost); b('brake', w - 100, h - 32, 20, 'STOP', t.brake); if (v.speed < 6) b('use', w - 34, h - 106, 22, 'GET OUT'); } }
+    else if (v.spec.plane) { if (air) { if (v.kind === 'jet') { b('gun', w - 40, h - 42, 28, 'GUN', t.gun); b('missile', w - 94, h - 28, 20, 'MSL', t.missile); } if (v.kind === 'bomber') { b('missile', w - 40, h - 42, 28, 'BOMB', t.missile); b('nexttarget', w - 34, h - 146, 18, 'NEXT'); b('bombsight', w - 84, h - 122, 18, 'SIGHT', s.view.mode === 'top'); } b('boost', w - 32, h - 98, 20, 'BOOST', t.boost); b('gear', w - 84, h - 76, 18, 'LAND', v.flight.gearDown); b('bail', w - 124, h - 60, 13, 'OUT'); } else { b('boost', w - 42, h - 46, 28, 'GO', t.boost); b('brake', w - 100, h - 32, 20, 'STOP', t.brake); if (v.speed < 6) b('use', w - 34, h - 106, 22, 'GET OUT'); } }
     else { b('boost', w - 40, h - 42, 26, 'BOOST', t.boost); b('brake', w - 96, h - 30, 20, 'BRAKE', t.brake); if (Math.abs(v.speed) < 9) b('use', w - 34, h - 102, 22, 'GET OUT'); }
     const j = input.thumb; if (j) { ring(c, j.x0, j.y0, 26, 'rgba(255,247,234,.6)'); disc(c, j.x, j.y, 9, 'rgba(255,247,234,.7)'); } else { ring(c, 52, h - 52, 26, 'rgba(255,247,234,.35)'); text(c, v ? 'STEER' : 'MOVE', 52, h - 55, 'rgba(255,247,234,.6)', 1, 0.5); }
   }

@@ -27,16 +27,16 @@ export class Input {
       const p = toPixels(e), z = this.locked ? null : tap(p.x, p.y); this.touch = e.pointerType === 'touch';
       if (z && (this.on.zone?.(z.id) || this.touch)) { if (this.touch && !this.menu) { pads.set(e.pointerId, z.id); this.held[z.id] = true; } return; }
       if (this.map) { grab = { id: e.pointerId, ...p, far: 0 }; return; } if (this.menu) return;
-      if (this.touch) { if (!this.thumb && p.x < p.w * 0.5) { pads.set(e.pointerId, 'thumb'); this.thumb = { x0: p.x, y0: p.y, x: p.x, y: p.y }; } else pads.set(e.pointerId, { look: true, x: e.clientX, y: e.clientY }); }
-      else { this.btn[e.button] = true; this.mode = 'mouse'; aim(e); this.lock(); }
+      if (this.touch) { if (!this.thumb && p.x < p.w * 0.5) { pads.set(e.pointerId, 'thumb'); this.thumb = { x0: p.x, y0: p.y, x: p.x, y: p.y }; } else pads.set(e.pointerId, { look: true, x: e.clientX, y: e.clientY, p, far: 0 }); }
+      else { this.btn[e.button] = true; if (!this.still) this.mode = 'mouse'; aim(e); this.lock(); this.on.click?.(e.button); }
     });
     addEventListener('pointermove', (e) => {
       if (grab && grab.id === e.pointerId) { const p = toPixels(e); this.on.drag?.(p.x - grab.x, p.y - grab.y); grab.far += Math.abs(p.x - grab.x) + Math.abs(p.y - grab.y); grab.x = p.x; grab.y = p.y; return; }
-      if (e.pointerType === 'touch') { const q = pads.get(e.pointerId); if (q === 'thumb' && this.thumb) { const p = toPixels(e), t = this.thumb; let dx = p.x - t.x0, dy = p.y - t.y0; const l = Math.hypot(dx, dy); if (l > 30) { dx *= 30 / l; dy *= 30 / l; } t.x = t.x0 + dx; t.y = t.y0 + dy; } else if (q?.look) { turn(e.clientX - q.x, e.clientY - q.y, 0.0075); q.x = e.clientX; q.y = e.clientY; } return; }
-      if (this.menu) return; this.moved += Math.abs(e.movementX) + Math.abs(e.movementY); if (this.mode === 'keys' && this.moved > 24) this.mode = 'mouse'; turn(e.movementX, e.movementY, 0.0028);
+      if (e.pointerType === 'touch') { const q = pads.get(e.pointerId); if (q === 'thumb' && this.thumb) { const p = toPixels(e), t = this.thumb; let dx = p.x - t.x0, dy = p.y - t.y0; const l = Math.hypot(dx, dy); if (l > 30) { dx *= 30 / l; dy *= 30 / l; } t.x = t.x0 + dx; t.y = t.y0 + dy; } else if (q?.look) { q.far += Math.abs(e.clientX - q.x) + Math.abs(e.clientY - q.y); turn(e.clientX - q.x, e.clientY - q.y, 0.0075); q.x = e.clientX; q.y = e.clientY; } return; }
+      if (this.menu) return; this.moved += Math.abs(e.movementX) + Math.abs(e.movementY); if (this.mode === 'keys' && this.moved > 24 && !this.still) this.mode = 'mouse'; turn(e.movementX, e.movementY, 0.0028);
       if (this.locked) { const a = this.aim, k = el.getBoundingClientRect().height * 0.42; a.x += e.movementX / k; a.y -= e.movementY / k; const l = Math.hypot(a.x, a.y); if (l > 1) { a.x /= l; a.y /= l; } } else aim(e);
     });
-    const up = (e) => { if (grab && grab.id === e.pointerId) { if (grab.far < 5 && e.type === 'pointerup') this.on.tap?.(grab.x, grab.y); grab = null; return; } const z = pads.get(e.pointerId); if (z) { pads.delete(e.pointerId); if (z === 'thumb') this.thumb = null; else if (!z.look) this.held[z] = false; } else this.btn[e.button] = false; };
+    const up = (e) => { if (grab && grab.id === e.pointerId) { if (grab.far < 5 && e.type === 'pointerup') this.on.tap?.(grab.x, grab.y); grab = null; return; } const z = pads.get(e.pointerId); if (z) { pads.delete(e.pointerId); if (z === 'thumb') this.thumb = null; else if (!z.look) this.held[z] = false; else if (z.far < 9 && e.type === 'pointerup') this.on.poke?.(z.p.x, z.p.y); } else this.btn[e.button] = false; };
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
     el.addEventListener('wheel', (e) => { if (this.map) { const p = toPixels(e); this.on.wheel?.(-Math.sign(e.deltaY), p.x, p.y); } else this.throttle = clamp(this.throttle - Math.sign(e.deltaY) * 0.08, 0, 1); }, { passive: true });
   }
@@ -45,7 +45,7 @@ export class Input {
     const k = this.keys, has = (...a) => a.some((c) => k.has(c)), dz = (v) => (Math.abs(v || 0) < 0.12 ? 0 : v), o = { x: (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), y: (has('KeyW', 'ArrowUp') ? 1 : 0) - (has('KeyS', 'ArrowDown') ? 1 : 0), has };
     o.typed = o.x || o.y; if (this.thumb) { o.x = (this.thumb.x - this.thumb.x0) / 30; o.y = -(this.thumb.y - this.thumb.y0) / 30; o.stick = true; }
     const pad = o.pad = navigator.getGamepads?.().find((g) => g && g.connected); o.b = (i) => !!pad?.buttons[i]?.pressed;
-    if (pad) { const px = dz(pad.axes[0]), py = dz(pad.axes[1]); if (px || py) { o.x = px; o.y = -py; o.stick = true; this.mode = 'pad'; } o.lx = dz(pad.axes[2]); o.ly = dz(pad.axes[3]); const edge = (i, c) => { this.was ||= {}; if (o.b(i) && !this.was[i]) this.on.key?.(c); this.was[i] = o.b(i); }; edge(3, 'KeyC'); edge(9, 'KeyP'); edge(2, 'KeyE'); edge(8, 'KeyM'); edge(13, 'KeyL'); }
+    if (pad) { const px = dz(pad.axes[0]), py = dz(pad.axes[1]); if (px || py) { o.x = px; o.y = -py; o.stick = true; this.mode = 'pad'; } o.lx = dz(pad.axes[2]); o.ly = dz(pad.axes[3]); const edge = (i, c) => { this.was ||= {}; if (o.b(i) && !this.was[i]) this.on.key?.(c); this.was[i] = o.b(i); }; edge(3, 'KeyC'); edge(9, 'KeyP'); edge(2, 'KeyE'); edge(8, 'KeyM'); edge(13, 'KeyL'); edge(12, 'KeyT'); }
     if (has('KeyR')) this.throttle = Math.min(1, this.throttle + dt * 0.7); if (has('KeyG')) this.throttle = Math.max(0, this.throttle - dt * 0.7);
     return o;
   }
@@ -53,7 +53,7 @@ export class Input {
   // Flying. `flight` tells us whether the wheels are on the ground.
   readPlane(out, dt, invert, flight) {
     const o = this.#common(dt), h = this.held, curve = (v) => { const a = Math.abs(v); return a < 0.05 ? 0 : Math.sign(v) * Math.pow((Math.min(1, a) - 0.05) / 0.95, 1.5); }; // gentle near the middle, strong at the edge
-    let { x, y } = o; if (o.stick) { x = curve(x); y = curve(y); } if (o.typed) this.moved = 0; else if (this.mode === 'mouse' && !this.touch && !o.stick) { x = curve(this.aim.x); y = curve(this.aim.y); if (flight.landed && flight.speed < flight.spec.lift) y = 0; }
+    let { x, y } = o; if (o.stick) { x = curve(x); y = curve(y); } if (o.typed) this.moved = 0; else if (this.mode === 'mouse' && !this.still && !this.touch && !o.stick) { x = curve(this.aim.x); y = curve(this.aim.y); if (flight.landed && flight.speed < flight.spec.lift) y = 0; }
     this.look = o.lx || o.ly ? { x: o.lx * 2, y: -o.ly } : o.has('KeyV') ? { x: Math.PI, y: 0 } : null;
     Object.assign(out, { x, y: invert && !flight.landed ? -y : y, yaw: (o.has('KeyE') ? 1 : 0) - (o.has('KeyQ') ? 1 : 0), boost: o.has('ShiftLeft', 'ShiftRight') || !!h.boost || o.b(7), brake: o.has('KeyX', 'KeyZ') || !!h.brake || o.b(6), gun: o.has('Space') || !!this.btn[0] || !!h.gun || o.b(0) || o.b(5), missile: o.has('KeyF') || !!this.btn[2] || !!h.missile || o.b(1) || o.b(4), throttle: this.throttle });
   }

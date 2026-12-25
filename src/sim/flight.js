@@ -18,6 +18,13 @@ export const MINI = {
   lift: 25, push: 11, wheels: 1.65, landSpeed: 31, tank: 900, floats: true,
 };
 
+// The bomber: a big flying wing. Slow to turn, carries bombs, hides from radar while its doors are shut.
+export const BOMBER = {
+  bomber: true, minSpeed: 74, cruise: 140, maxSpeed: 172, boostSpeed: 215, brakeSpeed: 66,
+  bankMax: 0.82, turnRate: 0.44, pitchRate: 0.62, climbLimit: 0.85, proRoll: 1.5, proPitch: 0.8, proYaw: 0.3,
+  lift: 46, push: 15, wheels: 2.5, landSpeed: 62, tank: 1100,
+};
+
 export const emptyInput = () => ({ x: 0, y: 0, yaw: 0, throttle: 0.6, boost: false, brake: false, gun: false, missile: false });
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -144,7 +151,7 @@ export class Flight {
     this.speed += (S.push * go - (stop * S.push * 1.15 + (go ? 0 : S.push * 0.22)) * Math.min(1, this.speed)) * dt; this.speed = clamp(this.speed, 0, S.maxSpeed);
     this.heading += s.x * 0.95 * Math.min(1, this.speed / 5) / (1 + this.speed / (S.lift * 0.45)) * dt;
     const f = Math.sin(this.heading), c = Math.cos(this.heading); p.x += f * this.speed * dt; p.z -= c * this.speed * dt;
-    if (solids) { const y = p.y; p.y -= S.wheels; const hit = solids.push(p, S === JET ? 4 : 3, 3, 0.7, null, true); p.y = y; if (hit > 0.02) { if (this.speed > 24) { this.crash = 'crash'; return; } this.speed *= 0.6; } }
+    if (solids) { const y = p.y; p.y -= S.wheels; const hit = solids.push(p, S.bomber ? 7 : S === JET ? 4 : 3, 3, 0.7, null, true); p.y = y; if (hit > 0.02) { if (this.speed > 24) { this.crash = 'crash'; return; } this.speed *= 0.6; } }
     const sea = world.height(p.x, p.z) < -0.4, floor = solids ? solids.floor(p.x, p.y - S.wheels, p.z, 1.5) : world.surface(p.x, p.z);
     if (sea && floor < 0.5 && !S.floats) { this.crash = 'splash'; return; }
     const drop = p.y - floor - S.wheels; if (drop > 3) { this.landed = false; this.#readAngles(); return; } p.y += (floor + S.wheels - p.y) * ease(16, dt);
@@ -161,7 +168,7 @@ export class Flight {
     let hill = -9; for (const t of [1.5, 2.6, 4]) { const h = world.surface(p.x + this.vel.x * t, p.z + this.vel.z * t); if (h > p.y - this.spec.wheels + 1.5) hill = Math.max(hill, Math.atan2(h + 14 - p.y, this.speed * t)); }
     const least = Math.max(hill, -Math.asin(clamp((2.2 + high * 0.26) / this.speed, 0, 0.5))), up = clamp((least - this.pitch) * 7, -1, 1);
     // Hands off low over the ground: it settles down by itself. Pull up or boost to go round again.
-    return high < 32 && y < 0.25 && !going ? up : Math.max(y, up);
+    return high < 32 && y < (this.spec.bomber && this.vel.y < -1 ? 0.45 : 0.25) && !going ? up : Math.max(y, up);
   }
 
   #groundAhead(world) {
