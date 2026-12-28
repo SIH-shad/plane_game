@@ -56,6 +56,16 @@ export class SpaceView {
   place(game, s, near) { const c = game.centre.pad, f = fixed(s.r, s.t), east = Math.atan2(f[1], f[0]) * RE, north = Math.asin(clamp(f[2] / len(f), -1, 1)) * RE; return { x: near.x + gap(c.x - near.x) + east, y: c.y + s.h, z: near.z + gap(c.z - near.z) - north }; }
   aim(s, o) { const A = axes(fixed(s.r, s.t)), n = into(A, fixed(s.n, s.t)); o.quaternion.setFromUnitVectors(Y, n); return A; }
 
+  // A booster on its way home: where it is in the island world, and how it lies
+  spot(game, b, near) { const L = game.centre.land; return { x: near.x + gap(L.x - near.x) + b.x[0], y: L.y + b.x[2], z: near.z + gap(L.z - near.z) - b.x[1] }; }
+  lay(b, o) { const B = b.B; _x.set(B[0], B[2], -B[1]).normalize(); _y.set(B[6], B[8], -B[7]).normalize(); _z.crossVectors(_x, _y).normalize(); _x.crossVectors(_y, _z); o.quaternion.setFromRotationMatrix(_m.makeBasis(_x, _y, _z)); return o; } // b.x is the balance point; the model starts at the bottom of the engines
+  #homes(game, parent, cam, dt, puffs, keep, out, body) {
+    const sp = game.space, S = sp.time(), L = sp.list.filter((m) => m.d.back && S > m.jobs[0].at + 60).slice(-3); if (sp.trial) L.push(sp.trial); let stood = null;
+    for (const q of L) { if (q !== sp.trial && S > q.jobs[0].at + 1500 && q !== L.filter((m) => m !== sp.trial).at(-1)) continue; const s = sp.lookBooster(q, S); if (!s) continue; const at = this.spot(game, s, body); at.x -= s.B[6] * s.cm; at.y -= s.B[8] * s.cm; at.z += s.B[7] * s.cm; const d = Math.hypot(at.x - cam.x, at.y - cam.y, at.z - cam.z), key = `${q.u}*`;
+      if (s.over && !s.booster.stood) { if (!q.boomB && s.T - s.booster.t < 3) { q.boomB = true; puffs.explode(_v.set(at.x, Math.max(at.y + 4, 2), at.z), s.booster.touch ? 5 : 3.5); out.shake = Math.max(out.shake, 1.4); } continue; } if (s.h > 150e3 || (s.over && Math.hypot(at.x - cam.x, at.z - cam.z) > 9000)) continue; if (s.over) { if (stood) continue; stood = q; }
+      const m = this.model(key, q.d); keep.add(key); if (m.parent !== parent) parent.add(m); m.paint(false, this.shared); m.home(s, clamp(s.h / 45e3, 0, 1)); const far = Math.min(1, 8500 / d), big = clamp(d / 2600, 1, 5); m.position.set(cam.x + (at.x - cam.x) * far, cam.y + (at.y - cam.y) * far, cam.z + (at.z - cam.z) * far); m.scale.setScalar(far * big); this.lay(s, m);
+      if (s.th > 0) { out.loud = Math.max(out.loud, clamp(1.05 - Math.max(0, d - 100) / 5000, 0, 1) * (0.3 + 0.2 * s.lit) * (s.h > 30e3 ? 0.3 : 1)); out.shake = Math.max(out.shake, clamp(0.8 - d / 900, 0, 0.35)); q.puffB = (q.puffB || 0) + dt; const low = s.x[2] - s.cm; if (low < 70 && q.puffB > 0.04) { q.puffB = 0; const a = Math.random() * 6.2832, v = (14 + Math.random() * 22) * (1 - low / 90), P = game.centre.land; puffs.add(0, _v.set(at.x + Math.sin(a) * 4, P.y + 0.6, at.z + Math.cos(a) * 4), _w.set(Math.sin(a) * v, 1 + Math.random() * 3, Math.cos(a) * v), 3, 6, 4 + Math.random() * 3, 0.2); } } }
+  }
   // Rockets near the ground, in the ordinary picture. Gives back how loud and how shaky it is here.
   ground(game, parent, cam, dt, puffs, following) {
     const sp = game.space, S = sp.time(), body = game.body.pos, pad = game.centre.pad, P = { x: body.x + gap(pad.x - body.x), y: pad.y, z: body.z + gap(pad.z - body.z) }, busy = sp.busy(S), keep = new Set(), out = { loud: 0, shake: 0 };
@@ -69,7 +79,7 @@ export class SpaceView {
       if (fire && st.h < 260 && q.puff > 0.035) { q.puff = 0; const a = Math.random() * 6.2832, v = 18 + Math.random() * 30; puffs.add(0, _v.set(P.x + Math.sin(a) * 5, P.y - 3.5, P.z + Math.cos(a) * 5), _w.set(Math.sin(a) * v, 2 + Math.random() * 5, Math.cos(a) * v), 5, 9, 7 + Math.random() * 4, 0.12); }
       if (fire && st.h < 24e3 && d < 9000) { const step = 9 + st.h * 0.006, sp_ = Math.max(1, len(st.v) - 465 + 1); q.trail = Math.min(step * 5, (q.trail || 0) + Math.max(6, (st.h - (q.lastH ?? st.h)))); q.lastH = st.h; while (q.trail > step) { q.trail -= step; _v.set(0, -14 - q.trail, 0).applyQuaternion(m.quaternion).add(_w.set(at.x, at.y, at.z)); if (_v.y > P.y - 4) puffs.add(0, _v, _w.set(Math.random() * 3 - 1.5, -1, Math.random() * 3 - 1.5), 2.6 + st.h * 0.0008, 1.6, 9 + Math.random() * 3, 0.10); } void sp_; }
     }
-    for (const [k, m] of this.models) if (!keep.has(k) && m.parent === parent) this.drop(k);
+    this.#homes(game, parent, cam, dt, puffs, keep, out, body); for (const [k, m] of this.models) if (!keep.has(k) && m.parent === parent) this.drop(k);
     // satellites above the horizon
     const L = this.stars.geometry.attributes.position; let n = 0; if (!following) for (const q of sp.list) { if (S < q.jobs[0].at + 300) continue; const s = sp.look(q, S); if (!s || s.over || s.wait) continue; const e = seen(s.r, S); if (e.up < 2 || n >= 48) continue; L.setXYZ(n++, cam.x + e.dir.x * 8000, cam.y + e.dir.y * 8000, cam.z + e.dir.z * 8000); } this.stars.geometry.setDrawRange(0, n); L.needsUpdate = true; if (this.stars.parent !== parent) parent.add(this.stars); this.stars.material.uniforms.uS.value = Math.max(3, 0.006 / this.shared.uPx.value);
     return out;
@@ -82,6 +92,11 @@ export class SpaceView {
     const now = [s.stage, s.boosters, s.cone, s.sat].join(); if (this.was?.u === q.u && this.was.now !== now && s.t - this.was.t < 5) this.#shed(q, m, this.was.s, s); this.was = { u: q.u, now, t: s.t, s: { ...s } }; for (const b of this.bits) { b.t += dt; b.v += b.push * dt; b.o.position.addScaledVector(b.dir, -b.v * dt); if (b.side) b.o.position.addScaledVector(b.side, dt * 3.2); b.o.rotateOnAxis(b.spin, dt * b.turn); } this.bits = this.bits.filter((b) => { if (b.t < 24) return true; this.scene.remove(b.o); b.o.dispose(); return false; });
     _q.setFromAxisAngle(Y, -eye.yaw).multiply(_q2.setFromAxisAngle(X, eye.pitch)); camera.position.set(0, 0, (s.sat ? 9 : L * 1.25 + 14) * (camera.aspect < 1 ? 1.5 : 1)).applyQuaternion(_q); camera.quaternion.copy(_q); this.dot.visible = false; for (const l of this.lines.values()) l.visible = false; this.labels = [];
     this.#earth(camera, (RE + s.h - RE) * MM, Y, A); camera.near = 0.5; camera.far = 6000;
+  }
+  // The same for a booster on its way home
+  chaseHome(q, s, camera, eye, dt) {
+    const key = `${q.u}*`, m = this.model(key, q.d); if (m.parent !== this.scene) this.scene.add(m); for (const [k, o] of this.models) if (k !== key && o.parent === this.scene) o.visible = false; for (const b of this.bits) { this.scene.remove(b.o); b.o.dispose(); } this.bits = []; this.was = null; m.visible = true; m.scale.setScalar(1); m.paint(true, this.shared); m.home(s, clamp(s.h / 45e3, 0, 1)); this.lay(s, m); const L = m.tall; m.position.set(0, -L / 2, 0).applyQuaternion(m.quaternion); void dt;
+    _q.setFromAxisAngle(Y, -eye.yaw).multiply(_q2.setFromAxisAngle(X, eye.pitch)); camera.position.set(0, 0, (L * 1.3 + 14) * (camera.aspect < 1 ? 1.5 : 1)).applyQuaternion(_q); camera.quaternion.copy(_q); this.dot.visible = false; for (const l of this.lines.values()) l.visible = false; this.labels = []; const r = s.r || [RE + s.h, 0, 0]; this.#earth(camera, s.h * MM, Y, axes(s.r ? fixed(r, s.time) : r)); camera.near = 0.5; camera.far = 6000;
   }
   #shed(q, m, a, b) { // copy the part that has just gone
     const o = new RocketModel(q.d, this.shared); o.paint(true, this.shared); o.show({ ...a, th: 0, lit: false }, 1); o.stages.forEach((g, i) => { g.g.visible = b.stage > a.stage && !b.sat && i === a.stage; }); if (b.sat && !a.sat) o.stages.forEach((g, i) => { g.g.visible = i === a.stage; }); o.side.visible = a.boosters > 0 && !b.boosters && b.stage === a.stage; o.nose.visible = a.cone && !b.cone; o.folded.visible = false; o.open.visible = false; o.quaternion.copy(m.quaternion); o.position.copy(m.position); this.scene.add(o);
@@ -111,4 +126,4 @@ export class SpaceView {
   // Is the sun hidden behind the Earth? Strength of its rays, 0 to 1
   sun(camera, out) { const d = this.u.uSunD.value, b = -d.dot(this.up) * (6.378 + this.h), c = this.h * (2 * 6.378 + this.h), front = camera.getWorldDirection(_w).dot(d); _v.copy(d).multiplyScalar(camera.far * 0.5).add(camera.position).project(camera); out.set(_v.x * 0.5 + 0.5, _v.y * 0.5 + 0.5, (b > 0 && b * b > c) || front < 0.1 ? 0 : 0.55 * clamp(1.5 - Math.max(Math.abs(_v.x), Math.abs(_v.y)), 0, 1)); return out; }
 }
-const _c = new THREE.Color();
+const _c = new THREE.Color(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();

@@ -9,7 +9,7 @@ export class Finder {
     if (own) { const j = await this.#ask(own, 5000); if (j) return this.#found(own, j); }
     if (!SERVER || window.claude || /claude/.test(location.hostname)) { // a preview page cannot reach the server
       this.state = 'off'; return; }
-    while (Date.now() < end) { const j = await this.#ask(SERVER, 25000); if (j) return this.#found(SERVER, j); await new Promise((r) => setTimeout(r, 4000)); } this.state = 'off'; // still asleep after this long: there is no server there
+    for (let n = 0; Date.now() < end; n++) { if (own && n < 5) { const j = await this.#ask(own, 5000); if (j) return this.#found(own, j); } /* a slow computer can miss the first answer */ const j = await this.#ask(SERVER, 25000); if (j) return this.#found(SERVER, j); await new Promise((r) => setTimeout(r, 4000)); } this.state = 'off'; // still asleep after this long: there is no server there
   }
   #found(base, j) { this.base = base; this.players = j.players; this.max = j.max; this.state = j.v === PROTOCOL ? 'up' : 'old'; }
   get socket() { return `${this.base.replace(/^http/, 'ws')}/world`; }

@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { compile } from '../src/sim/code.js';
+import { Booster, DROPS, HOME_KIT, check, jetList, sets, tidyKit, toPad, toSpace, windOf } from '../src/sim/booster.js';
+import { HOME_CODE } from '../src/sim/homecode.js';
+import { describe, Flight, tidy } from '../src/sim/rocket.js';
+import { EXAMPLES, Space } from '../src/sim/space.js';
+import { RE, MU, SPIN, len } from '../src/sim/orbit.js';
+const BACK = EXAMPLES.find((e) => e.name === 'COMES BACK'), info = describe(BACK.design), near = (a, b, d, w = '') => assert.ok(Math.abs(a - b) <= d, `${w} ${a} should be ${b} (within ${d})`), NIL = 'def loop():\n    pass', lz = { e: 82, n: 99, h: -4.85 };
+const free = (o = {}, code = NIL) => new Booster({ info, code, lz: { e: 0, n: 0, h: 0 }, ...o, start: { p: [0, 0, 200e3], v: [0, 0, 0], n: [0, 0, 1], fuel: 20000, ...o.start } });
+const ENV = { reads: ['height'], calls: { throttle: [1, 1] } }, runs = (src, n = 1) => { const got = [], c = compile(src, ENV); if (c.errors.length) return c.errors[0]; const r = c.make({ read: { height: 100 }, call: { throttle: (x) => got.push(x) } }), e = [r.start()]; for (let i = 0; i < n; i++) e.push(r.tick()); return { got, e: e.find(Boolean) }; };
+
+test('the flight language does its sums like Python', () => {
+  assert.deepEqual(runs('a = 2\ndef f(x, y):\n    if x > y and not y == 3:\n        return x * y\n    elif x == 1: return -7\n    else:\n        return x ** 2 + height\ndef loop():\n    a += 1\n    throttle(f(3, 2))\n    throttle(f(1, 9))\n    throttle(f(2, 5))\n    throttle(-7 // 2)\n    throttle(-7 % 3)\n    throttle(a)', 2).got, [6, -7, 104, -4, 2, 3, 6, -7, 104, -4, 2, 4]);
+  assert.deepEqual(runs('def loop():\n    L = [0] * 3\n    L[1] = 5\n    for i in range(3):\n        if i == 0: continue\n        throttle(L[i])\n    while True:\n        break\n    throttle(max(L) if 1 < 2 < 3 else 0)\n    throttle(round(sin(30) * 10, 1))').got, [5, 0, 5, 5]);
+});
+test('mistakes in the code are named with their line, and nothing can hang or escape', () => {
+  const W = (s) => { const r = runs(s); return r.why || r.e?.why; }; assert.match(W('def loop():\n    throttle(hieght)'), /Did you mean height/); assert.match(W('def loop():\n    while True:\n        x = 1'), /too much work/); assert.match(W('def loop():\n    throttle(1 / 0)'), /divided by zero/); assert.match(W('x = 1'), /def loop/); assert.match(W('def loop():\n    if height = 3:\n        pass'), /==/); assert.match(W('height = 3\ndef loop():\n    pass'), /measurement/); assert.equal(runs('def loop():\n    x = 1\n    y = zz').line, 3); assert.match(W('def f():\n    return f()\ndef loop():\n    f()'), /calls itself/);
+  for (const evil of ['constructor', '__proto__', 'this', 'window', 'globalThis', 'eval("1")', 'height.constructor', 'throttle.call(1)', 'toString()', 'valueOf']) assert.ok(W(`def loop():\n    x = ${evil}`), evil); assert.ok(W(`def loop():\n    x = ${'('.repeat(9000)}`)); const bomb = runs(`L = [1]\ndef loop():\n    L = [L, L]\n    L = [L, L]\n    throttle(1)`, 60); assert.ok(bomb.got.length > 10);
+  const words = ['if', 'x', '=', '(', ')', '1', 'height', 'loop', 'def', ':', '\n', '\n    ', '[', ']', '"a"', '+', 'while', 'for', 'in', 'range', 'return', '-', 'throttle', '$', 'বাংলা']; for (let i = 0; i < 6000; i++) runs(Array.from({ length: 14 }, () => words[Math.random() * words.length | 0]).join(' '));
+});
+test('falling freely agrees with exact gravity, also on the turning Earth', () => {
+  const b = free({ start: { v: [300, -200, 900] } }), S = 1000; const q0 = toSpace(b.x, b.v, S, b.lz); b.run(150); const q = toSpace(b.x, b.v, S + b.t, b.lz); let r = q0.r, v = q0.v; const dt = 0.01, g = (r) => { const k = -MU / len(r) ** 3; return r.map((x) => x * k); }; let a = g(r); for (let i = 0; i < 15000; i++) { r = r.map((x, k) => x + v[k] * dt + a[k] * dt * dt / 2); const c = g(r); v = v.map((x, k) => x + (a[k] + c[k]) * dt / 2); a = c; } near(len(r.map((x, k) => x - q.r[k])), 0, 3, 'metres apart after 150 s');
+  const p = toPad(q.r, q.v, [1, 0, 0], S + b.t, b.lz); near(p.p[0], b.x[0], 1e-3); near(p.v[2], b.v[2], 1e-6); void SPIN; void RE;
+});
+test('turning: spin is kept without a push, and a little engine turns it by force times lever over inertia', () => {
+  const b = free({ start: { w: [0.02, 0.01, 0.3] } }), H = () => { const z = b.B.slice(6), s = b.w[0] * z[0] + b.w[1] * z[1] + b.w[2] * z[2]; return [0, 1, 2].map((k) => b.I * b.w[k] + (b.J - b.I) * s * z[k]); }, h0 = H(); b.run(120); const h1 = H(); near(len(h1.map((x, k) => x - h0[k])) / len(h0), 0, 0.02, 'spin lost'); near(len(b.B.slice(0, 3)), 1, 1e-6);
+  const c = free({}, 'def loop():\n    jet(2, 1)'), j = c.jets[2], want = j.f * (j.z - c.cm) / c.I; c.run(1); near(c.w.map(Math.abs).reduce((a, x) => Math.max(a, x)), want * 0.96, want * 0.06, 'turning speed after a second'); assert.ok(c.gas < 450);
+});
+test('the little engines share the work, and cover for a broken one', () => {
+  for (const broken of [[], [0], [4, 5]]) { const b = free({ broken }, 'def loop():\n    jets(0.6, -0.4, 0.5)'); b.run(3); const r = b.read; near(r.turn_east, 1.8, 0.25, `east, broken ${broken}`); near(r.turn_north, -1.2, 0.25); near(r.turn_spin, 1.5, 0.3); for (const i of broken) assert.equal(b.jw[i], 0); }
+  const hand = free({}, 'def loop():\n    for i in range(jet_count):\n        jet(i, clamp(0.5 * jet_east(i), 0, 1))'); hand.run(2); assert.ok(hand.read.turn_east > 0.5); assert.deepEqual(sets(7), [1, 3, 7]); assert.deepEqual(sets(4), [2, 4]); assert.equal(jetList(HOME_KIT, 33).length, 8);
+});
+test('leaning east pushes it west while it falls, and east when the engine burns', () => {
+  const fall = free({ start: { p: [0, 0, 8000], v: [0, 0, -250], n: [0.1, 0, 0.995] } }); fall.run(0.6); assert.ok(fall.v[0] < -0.5, `falling ${fall.v[0]}`); assert.ok(fall.read.lean_power < 0); const burn = free({ start: { p: [0, 0, 800], v: [0, 0, -40], n: [0.1, 0, 0.995] } }, 'engines(1)\nthrottle(100)\ndef loop():\n    pass'); burn.run(3); assert.ok(burn.v[0] > 1, `burning ${burn.v[0]}`); assert.ok(burn.read.lean_power > 0);
+});
+test('practice drops land with the standard code in 30 different winds', () => { assert.deepEqual(check(HOME_CODE).errors, []); let good = 0; for (let i = 0; i < 30; i++) { const b = new Booster({ info, code: HOME_CODE, start: DROPS[i % 2 ? 'high' : 'low'], wind: windOf(`t${i}`) }).run(400); if (b.good) good++; else assert.ok(b.stood, `${i}: ${b.done}`); } assert.ok(good >= 28, `${good} of 30`); });
+const mission = (design, code, S, seed, own) => { const f = new Flight({ design, jobs: [{ at: S, code }] }); f.run(S + 700); const q = f.back; return q && new Booster({ info: f.info, code: own || HOME_CODE, start: { ...toPad(q.r, q.v, q.n, q.t, lz), fuel: q.fuel }, lz, wind: windOf(seed) }).run(1000); };
+test('a whole mission: the satellite gets to its orbit and the booster lands on the pad', () => { for (const [S, seed] of [[500, 'a'], [40000, 'b'], [7.7e6, 'c']]) { const b = mission(BACK.design, BACK.code, S, seed); assert.ok(b.good, `${b.done}`); assert.ok(b.touch.down < 4 && b.fuel > 500); } const r = new Flight({ design: BACK.design, jobs: [{ at: 0, code: BACK.code }] }).at(7200); assert.ok(r.sat && !r.over); });
+test('bad ideas fail for real reasons', () => {
+  const D = BACK.design, kit = (o) => ({ ...D, back: { ...HOME_KIT, ...o } }), go = (d, own) => mission(d, BACK.code, 0, 'a', own).done; assert.match(go(D, NIL), /BURNED|BROKE|CRUSHED/); assert.match(go(kit({ legs: false })), /LEGS/); assert.match(go(kit({ rings: [] })), /BURNED|MISSED|BROKE/); assert.match(new Booster({ info, code: HOME_CODE.replace('engines(brake_engines)\n            throttle(100 * plan)', 'pass'), start: DROPS.low }).run(300).done, /CRASHED|MISSED/); assert.equal(new Flight({ design: { ...D, back: null }, jobs: [{ at: 0, code: BACK.code }] }).run(300).back, undefined);
+  const slow = new Booster({ info, code: 'def loop():\n    engines(1)\n    engines(0)\n    engines(1)', start: DROPS.low }); slow.run(5); assert.ok(slow.starts >= 0);
+});
+test('strange landing kits become real ones, and the code travels with the rocket', () => {
+  assert.equal(tidyKit(0), null); assert.deepEqual(tidyKit({ gas: 9e9, rings: [{ h: 'x', n: 77, k: 5, f: NaN, a: 1e9 }, null, 3, 4, 5, 6] }).rings.length, 4); assert.equal(tidy({ stages: [{ e: 'K', n: 1, fuel: 25 }], back: HOME_KIT }).back, null, 'one stage alone has nothing to bring back');
+  const c = { t: 1e12 }, a = new Space(() => c.t), b = new Space(() => c.t), say = (op) => { const r = a.apply(op, 'ME'); assert.ok(r && !r.bad, r?.bad); for (const s of [a, b]) s.take(JSON.parse(JSON.stringify(r))); }; assert.match(a.apply({ o: 'launch' }).o, /launch/); const own = HOME_CODE.replace('legs_at = 180', 'legs_at = 150'); say({ o: 'pad', b: own }); assert.equal(b.pad.b, own); a.pad.b = 'def loop():\n    oops('; assert.match(a.apply({ o: 'launch' }).bad, /BOOSTER CODE, LINE 2/); a.pad.b = own; say({ o: 'launch', u: 'one' }); c.t += 300e3; const p = a.lookBooster(a.list[0]), q = b.lookBooster(b.list[0]); assert.deepEqual(p.x, q.x, 'same flight on two computers'); assert.equal(b.list[0].b, own); say({ o: 'rate', k: 1000 }); assert.ok(a.rate <= 10, 'not too fast while the booster is flying'); say({ o: 'pad', b: HOME_CODE }); assert.equal(a.pad.b, '', 'the standard code is not sent around'); const d = new Space(() => c.t); d.load(JSON.parse(JSON.stringify(a.pack()))); assert.deepEqual(d.lookBooster(d.list[0]).x, p.x);
+});

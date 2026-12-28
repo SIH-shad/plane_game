@@ -2,6 +2,7 @@
 // design, the program and the start time alone, so every player's computer gets the same answer.
 import { MU, RE, G0, SPIN, air, orbit, coast, toTop, site, below, fixed, dot, len, cross, add, mul, unit } from './orbit.js';
 import { parse } from './program.js';
+import { tidyKit, kitMass } from './booster.js';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), PI = Math.PI;
 
 // Thrust in newtons and exhaust figures (isp, seconds) at sea level and in space, mass in kg. Close to real engines.
@@ -18,17 +19,17 @@ export const SATS = {
   CAM: { name: 'CAMERA SATELLITE', dry: 900, fuel: 400, about: 'LOOKS DOWN AT THE ISLANDS' },
 };
 export const THRUSTER = { vac: 1960, isp: 320 }, NOSE = 1100, BRAIN = 250, WIDE = 3.7, AREA = PI * WIDE * WIDE / 4;
-export const EXAMPLE = { boosters: 0, stages: [{ e: 'K', n: 5, fuel: 200 }, { e: 'H', n: 1, fuel: 20 }], sat: 'CAM' };
+export const EXAMPLE = { back: null, boosters: 0, stages: [{ e: 'K', n: 5, fuel: 200 }, { e: 'H', n: 1, fuel: 20 }], sat: 'CAM' };
 
 // Whatever arrives over the network becomes a rocket that can exist
 export function tidy(d) {
   const S = (Array.isArray(d?.stages) ? d.stages : EXAMPLE.stages).slice(0, 3).map((s) => { const e = ENGINES[s?.e] ? s.e : 'K', F = FUELS[ENGINES[e].fuel].sizes; return { e, n: clamp(Math.round(s?.n) || 1, 1, ENGINES[e].max), fuel: F.reduce((a, b) => (Math.abs(b - s?.fuel) < Math.abs(a - s?.fuel) ? b : a), F[0]) }; });
-  return { boosters: [0, 2, 4].includes(d?.boosters) ? d.boosters : 0, stages: S.length ? S : structuredClone(EXAMPLE.stages), sat: SATS[d?.sat] ? d.sat : 'CAM' };
+  return { boosters: [0, 2, 4].includes(d?.boosters) ? d.boosters : 0, stages: S.length ? S : structuredClone(EXAMPLE.stages), sat: SATS[d?.sat] ? d.sat : 'CAM', back: S.length > 1 || !S.length ? tidyKit(d?.back) : null }; // back: what the first stage carries to come home
 }
 const flow = (T, isp) => T / (G0 * isp);
 // Masses and what each stage can do: the rocket equation, stage by stage
 export function describe(design) {
-  const d = tidy(design), sat = SATS[d.sat], st = d.stages.map((s) => { const E = ENGINES[s.e], F = FUELS[E.fuel], fuel = s.fuel * 1000; return { ...s, E, F, fuel, dry: fuel * F.dry + E.mass * s.n + 350, vac: E.vac * s.n, sea: E.sea * s.n, ve: E.isp * G0, tank: fuel / F.density / AREA, long: fuel / F.density / AREA + E.long }; });
+  const d = tidy(design), sat = SATS[d.sat], st = d.stages.map((s, i) => { const E = ENGINES[s.e], F = FUELS[E.fuel], fuel = s.fuel * 1000; const kit = i ? 0 : kitMass(d.back).total; return { ...s, E, F, fuel, kit, dry: fuel * F.dry + E.mass * s.n + 350 + kit, vac: E.vac * s.n, sea: E.sea * s.n, ve: E.isp * G0, tank: fuel / F.density / AREA, long: fuel / F.density / AREA + E.long }; });
   let above = sat.dry + sat.fuel + BRAIN + NOSE; for (let i = st.length - 1; i >= 0; i--) { const s = st[i]; s.above = above; s.full = above + s.dry + s.fuel; s.empty = above + s.dry; above = s.full; }
   const B = d.boosters, b = { n: B, dry: BOOSTER.dry * B, fuel: BOOSTER.fuel * B, vac: BOOSTER.vac * B, sea: BOOSTER.sea * B }, total = above + b.dry + b.fuel, s0 = st[0]; let dv = 0;
   st.forEach((s, i) => { if (i || !B) s.dv = s.ve * Math.log(s.full / s.empty); else { const tb = b.fuel / flow(b.vac, BOOSTER.isp), used = Math.min(s.fuel, tb * flow(s.vac, s.E.isp)), ve = (b.vac + s.vac) / (flow(b.vac, BOOSTER.isp) + flow(s.vac, s.E.isp)); s.dv = ve * Math.log(total / (total - b.fuel - used)) + s.ve * Math.log((s.full - used) / s.empty); } s.twr = (i ? s.vac : s.sea + b.sea) / ((i ? s.full : total) * G0); s.time = s.fuel / flow(s.vac, s.E.isp); dv += s.dv; });
@@ -90,7 +91,7 @@ export class Flight {
   #test(w, s = this) {
     switch (w.k) {
       case 'time': return s.t - this.jobs[this.job].at - w.v; case 'wait': return s.t - this.mark - w.v; case 'height': return len(s.r) - RE - w.v; case 'speed': return len(s.v) - w.v; case 'top': { const o = orbit(s.r, s.v); return (o.e >= 1 ? 1e12 : o.top) - w.v; } case 'bottom': return orbit(s.r, s.v).bottom - w.v;
-      case 'attop': return -dot(s.r, s.v); case 'atbottom': return dot(s.r, s.v); case 'stage': return this.left > 1e-6 ? -1 : 1; case 'boosters': return this.boosters && this.boost <= 1e-6 ? 1 : this.boosters ? -1 : 1;
+      case 'attop': return -dot(s.r, s.v); case 'atbottom': return dot(s.r, s.v); case 'stage': return this.left > 1e-6 ? -1 : 1; case 'fuel': return w.v - (this.left - (s.md || 0)) / (this.sat ? this.info.sat.fuel : this.info.stages[this.stage]?.fuel || 1); case 'boosters': return this.boosters && this.boost <= 1e-6 ? 1 : this.boosters ? -1 : 1;
       case 'home': { const h = site(s.t).r, n = orbit(s.r, s.v).h, a = Math.atan2(dot(cross(s.r, h), unit(n)), dot(s.r, h)) * 180 / PI; let d = (a - w.v) % 360; if (d > 180) d -= 360; if (d < -180) d += 360; return Math.abs(d) > 90 ? -1 : -d; } // counts down to the angle
     }
     return 1;
@@ -112,7 +113,7 @@ export class Flight {
     if (what === 'BOOSTERS') { if (!this.boosters) return; this.boosters = 0; this.boost = 0; this.note('BOOSTERS DROPPED', 'drop'); }
     else if (what === 'NOSE') { if (!this.cone) return; this.cone = false; this.note('NOSE DROPPED', 'drop'); }
     else if (this.sat || this.stage >= this.info.stages.length) this.note(`LINE ${o.line}: NO STAGE LEFT TO DROP`, 'bad');
-    else { this.stage++; this.boosters = 0; this.boost = 0; this.throttle = 0; this.note(`STAGE ${this.stage} DROPPED`, 'drop'); }
+    else { if (!this.stage && this.design.back) this.back = { t: this.t, r: this.r.slice(), v: this.v.slice(), n: this.nose.slice(), fuel: this.fuel[0] }; this.stage++; this.boosters = 0; this.boost = 0; this.throttle = 0; this.note(`STAGE ${this.stage} DROPPED`, 'drop'); }
   }
   #startBurn(a) {
     const o = orbit(this.r, this.v); this.burn = { ...a, used: 0, from: this.t }; if (a.k === 'burn') this.mode = { k: 'point', v: a.way }; else if (a.k === 'shape') { const now = a.which === 'TOP' ? (o.e >= 1 ? 1e12 : o.top) : o.bottom; this.burn.up = a.v > now; this.mode = { k: 'point', v: this.burn.up ? 'FORWARD' : 'BACK' }; } else if (this.state === 'space' && o.e < 1 && this.#fast(this) > 1) { this.burn.slow = true; this.mode = { k: 'point', v: 'BACK' }; /* too fast for a round orbit here: brake */ } else { this.burn.h = a.h ?? o.top; const M = this.motor, vr = dot(this.r, this.v) / len(this.r), th = this.sat ? 1 : this.throttle || 1, want = this.burn.h; this.burn.h = reachable(len(this.r), vr, Math.sqrt(dot(this.v, this.v) - vr * vr), th * M.vac, this.mass, M.isp * G0, RE + want) - RE; if (this.burn.h > want + 1) this.note(`CLIMBING TOO STEEPLY FOR ${Math.round(want / 1000)} KM: AIMING FOR ${Math.round(this.burn.h / 1000)} KM`, 'bad'); this.mode = { k: 'round', h: this.burn.h }; }
@@ -148,7 +149,7 @@ export class Flight {
     }
     this.#steer(dt); const F = {}, m = this.mass; this.#accel(this.r, this.v, m, this.nose, this.throttle, mb > 0, F); let s = this.#try(dt);
     // Stop exactly when the condition comes true, not a step later
-    const o = this.step, watch = this.burn ? (q) => this.#burnt(q) : o?.when && !['stage', 'boosters', 'attop', 'atbottom'].includes(o.when.k) ? (q) => this.#test(o.when, q) : null, state = (q, d) => ({ r: q.r, v: q.v, t: this.t + d, used: M ? M.isp * G0 * Math.log(m / (m - q.md)) : 0 });
+    const o = this.step, watch = this.burn ? (q) => this.#burnt(q) : o?.when && !['stage', 'boosters', 'attop', 'atbottom'].includes(o.when.k) ? (q) => this.#test(o.when, q) : null, state = (q, d) => ({ r: q.r, v: q.v, t: this.t + d, md: q.md, used: M ? M.isp * G0 * Math.log(m / (m - q.md)) : 0 });
     if (watch && watch(state(s, dt)) >= 0 && dt > 1e-5) { let a = 0, b = dt; for (let i = 0; i < 30; i++) { const c = (a + b) / 2; if (watch(state(this.#try(c), c)) >= 0) b = c; else a = c; } dt = Math.max(1e-7, b); s = this.#try(dt); }
     const up = unit(this.r), vi = len(this.v); this.lost.used += F.F / m * dt; if (vi > 1) { this.lost.gravity += MU / dot(this.r, this.r) * dot(up, this.v) / vi * dt; this.lost.air += F.D / m * dt; this.lost.steer += F.F / m * (1 - clamp(dot(this.nose, this.v) / vi, -1, 1)) * dt; }
     if (this.burn) this.burn.used += M ? M.isp * G0 * Math.log(m / (m - s.md)) : 0; this.r = s.r; this.v = s.v; this.t += dt; this.#use(s.md); this.boost = Math.max(0, this.boost - s.mb); if (this.boost < 1e-3) this.boost = 0; if (this.left < 1e-3) this.#use(1);

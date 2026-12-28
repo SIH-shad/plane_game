@@ -2,7 +2,7 @@
 
 A smooth 3D open world that runs in the browser. Walk, swim, drive, sail and fly around autumn islands at sunset, alone or with up to 20 friends in one shared world.
 
-**Version 0.7**: a space centre. Build a real rocket, write its flight program, and put satellites round the real Earth.
+**Version 0.7.1**: boosters that come home. Place the little engines, write the landing code, and set the first stage down on its pad. The space centre has real rockets, real orbits and the real Earth.
 
 **Play:** <https://sih-shad.github.io/plane_game/>
 
@@ -35,11 +35,12 @@ On the free plan the server sleeps after 15 quiet minutes, and the first visitor
 
 ## Space centre
 
-Dhruba Space Centre is on the coast, marked with a planet on the map. Walk to a desk in the control room (or in the tall hall) and press E. The rocket computer has three steps.
+Dhruba Space Centre is on the coast, marked with a planet on the map. Walk to a desk in the control room (or in the tall hall) and press E. The rocket computer has four pages.
 
-1. **Build.** Choose a satellite, then the stages: engine, number of engines, fuel. Add side boosters if you like. It shows how much speed each stage adds, and the push compared with the weight. The push must be more than 1, and 1.2 or more is good. The three ready rockets all work, so start from one and change it.
+1. **Build.** Choose a satellite, then the stages: engine, number of engines, fuel. Add side boosters if you like. It shows how much speed each stage adds, and the push compared with the weight. The push must be more than 1, and 1.2 or more is good. The four ready rockets all work, so start from one and change it.
 2. **Program.** The rocket does your lines one after the other. Tap a line to add it, then change its numbers. **Test flight** flies it in the computer and shows the height, the speed, what went wrong, and where the fuel went.
-3. **Launch**, and watch. Then open **In space** to see the whole Earth, speed time up, and send a satellite a new program to move it up or down.
+3. **Booster.** Make the first stage fly home and land. See below.
+4. **Launch**, and watch. Press B to change between the rocket and its booster. Then open **In space** to see the whole Earth, speed time up, and send a satellite a new program to move it up or down.
 
 ### Program words
 
@@ -47,13 +48,40 @@ Dhruba Space Centre is on the coast, marked with a planet on the map. Walk to a 
 |---|---|
 | `AT HEIGHT 2 KM` | `ENGINE 100` (40 to 100), `ENGINE OFF` |
 | `AT 90 S`, `WAIT 10 MIN` | `HEADING 90` (compass, 90 is east) |
-| `WHEN STAGE EMPTY`, `WHEN BOOSTERS EMPTY` | `TURN 10` (degrees from straight up), `FOLLOW` (nose along the path) |
+| `WHEN STAGE EMPTY`, `WHEN FUEL 19 %`, `WHEN BOOSTERS EMPTY` | `TURN 10` (degrees from straight up), `FOLLOW` (nose along the path) |
 | `AT TOP`, `AT BOTTOM` (of the orbit) | `POINT FORWARD` (or `BACK`, `UP`, `DOWN`) |
 | `WHEN TOP 400 KM`, `WHEN BOTTOM 200 KM` | `DROP STAGE`, `DROP BOOSTERS`, `DROP NOSE`, `RELEASE SATELLITE` |
 | `WHEN SPEED 3000 M/S` | `BURN FORWARD 50 M/S` (or `BACK`, `UP`, `DOWN`) |
 | `WHEN HOME 110 DEG AHEAD` | `BURN UNTIL TOP 600 KM`, `BURN UNTIL BOTTOM 300 KM`, `BURN UNTIL ROUND`, `BURN UNTIL ROUND AT 200 KM` |
 
 A line can be only the right side (do it now) or both together: `WHEN STAGE EMPTY DROP STAGE`. Everything after `#` is a note.
+
+### Bringing the booster home
+
+The first stage can fly back and land beside the launch pad, about eight minutes after the start. On the **Booster** page you decide:
+
+- **Little engines.** Up to four rings of cold gas engines. For each ring choose the height on the booster, how many, how strong, and whether they tip the nose or spin the booster.
+- **Landing kit.** Gas, four grid fins, four legs. Everything has a weight.
+- **Flight code.** Your own program, in a small Python. The lines at the top run once, then `loop()` runs 50 times a second.
+- **Practice.** Drop only the booster from 3 km or 36 km, with or without wind, or with broken little engines. **Try it** gives graphs and a log, **Watch it drop** shows it.
+
+The standard code lands. Read it, change one number, and see what happens.
+
+Your code **reads measurements** and **gives commands**:
+
+| Measurements | Commands |
+|---|---|
+| `height`, `climb` | `engines(1)`: light big engines, 0 is off |
+| `lean_east`, `lean_north`: the gyroscope, in degrees | `throttle(70)`: 40 to 100 |
+| `turn_east`, `turn_north`, `turn_spin`: how fast it turns | `swing(1, 0)`: swing the big engines |
+| `east`, `north`, `speed_east`, `speed_north` | `jets(2, 0, 0)`: the little engines share this turn |
+| `hit_east`, `hit_north`: where it would fall now | `jet(3, 0.5)`: fire one little engine yourself |
+| `fuel`, `gas`, `mass`, `air` | `fins(5, 0, 0)`, `legs()` |
+| `engine_push`, `swing_power`, `fin_power`, `lean_power` | `say("hi", height)`, `show("name", number)` |
+
+It knows `if`, `elif`, `else`, `for`, `while`, `def`, lists, and `sqrt`, `sin`, `atan`, `clamp`, `min`, `max` and more. Angles are in degrees. Tap a word on the page to see what it means. A program can only do sums and give these commands, so a friend's code is safe on your computer.
+
+The booster is a solid body that moves and turns in three dimensions: weight and balance point change as fuel burns, every little engine pushes where you put it, engines need a second to light and can be started four times, the air pushes on five slices of the body, wind grows with height and comes in gusts, and the legs are springs. It breaks if it comes in too fast, flies sideways in thick air, or lands harder than 7 m/s. Simplified: fuel does not slosh about, and the measurements have no noise.
 
 ### How real is it?
 
@@ -96,7 +124,7 @@ Within 45 m the target is destroyed, within 95 m it is damaged. Targets come bac
 - 4 drone ships, 5 drone planes and 3 drone helicopters that travel the world on their own
 - 5 stealth bombers, one at each airport
 - 14 fighter helicopters, at every airport, every missile base and the space centre
-- A space centre with a launch pad, an assembly hall, a control room and three big antennas
+- A space centre with a launch pad, a landing pad, an assembly hall, a control room and three big antennas
 - 11 towns with streets, shops, flats, houses, market stalls and three rooftop helipads each. 7 of them have a port with speedboats, a ship and a float plane
 - Roads and bridges that join them, and 28 petrol stations
 - Rivers, sea, beaches, forests and mountains you can swim in, drive over and climb
@@ -122,6 +150,7 @@ The game starts at high quality and lowers it by itself if your computer is too 
 | Players, go to a friend | Tab | | Menu, Players |
 | Join a race | J | | RACE! |
 | Watch a launch, stop watching | J, E | | WATCH, CLOSE |
+| Rocket or booster, drop again | B, R | | SEE THE BOOSTER, DROP IT AGAIN |
 | Change camera | C | Y | CAM |
 | Pause and settings | P or Esc | Start | II |
 | Sound | N | | |
@@ -198,6 +227,9 @@ src/sim/forts.js        missile bases, targets, wind and the missile's flight
 src/sim/orbit.js        the Earth, its air, gravity and orbits, in real units
 src/sim/rocket.js       engines, fuel, weights and the flight of a rocket
 src/sim/program.js      reads the flight program
+src/sim/booster.js      the booster's way home: a turning body, engines, fins, legs, wind
+src/sim/code.js         the small Python of its flight computer
+src/sim/homecode.js     the standard landing code
 src/sim/space.js        satellites, the space clock, ready rockets
 src/sim/centre.js       where the space centre stands and what is on it
 src/sim/traffic.js      drones and their routes
@@ -223,6 +255,7 @@ After changing anything in the world, run `npm run build`. It also refreshes the
 - [x] 0.5 Live radar map, moving targets, stealth bomber with bombs
 - [x] 0.6 New graphics, real towns, jungle bases, rooftop landings
 - [x] 0.7 Space centre: build and program rockets, real orbits, satellites you can move
+- [x] 0.7.1 Boosters that fly home and land, with your own code
 - [ ] 0.8 Satellites at work: GPS in cars, planes and missiles, radar that sees further
 - [ ] 0.9 A home for everyone, invites, and a database that remembers
 - [ ] 0.10 The big ship: pool, kitchen, fishing, cabins, table tennis

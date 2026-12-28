@@ -58,7 +58,7 @@ export class Game {
     this.pilots = []; this.bullets = []; this.missiles = []; this.rockets = []; this.events = []; 
     this.time = 0; this.left = 0; this.mode = 'title'; this.hunted = false; this.fighting = false;
     this.input = { x: 0, y: 0, run: false, jump: false, brake: false, boost: false, yaw: 0 }; // hands and feet; planes use player.input
-    this.net = null; this.others = new Map(); this.war = new War(this); this.centre = new Centre(this); this.space = new Space(() => (this.net ? this.net.wall() : Date.now())); this.#park();
+    this.net = null; this.others = new Map(); this.war = new War(this); this.centre = new Centre(this); this.space = new Space(() => (this.net ? this.net.wall() : Date.now())); this.space.lz = this.centre.lz; this.#park();
     const s = world.spawn, jet = this.#air(s.x, 130, s.z, s.heading);
     this.player = new Pilot('YOU', 0, jet.flight, false); this.pilots.push(this.player);
     // Online: `net` talks to the server, `others` are your friends, `seat` is 0 at the wheel.
