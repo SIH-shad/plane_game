@@ -42,7 +42,7 @@ export class SpaceView {
           vec3 w=P+vec3(n1.r,n1.g,n0.g)*.10; vec4 k1=t3(w,P,3.1), k2=t3(w+n2.r*.009,P,13.3); float cl=k1.r*.52+k1.g*.22+k2.g*.26+(n3.g-.5)*.12*f3+(n4.g-.5)*.08*f4; cl+=.10*exp(-pow((al-52.)/14.,2.))+.06*exp(-pow(al/9.,2.))-.09*exp(-pow((al-25.)/9.,2.)); float cv=smoothstep(.53,.74,cl); vec3 cc=vec3(.94,.95,.98)*(warm*max(s+.06,0.)*1.05+vec3(.10,.14,.22)*day+vec3(.030,.038,.062))*(.72+.42*k2.r); col=mix(col,cc,cv*.93);
           float gr=1.-max(dot(n,-d),0.); vec3 air=mix(vec3(1.05,.50,.28),vec3(.30,.55,1.05),smoothstep(-.02,.30,s)); col=mix(col,air*day*.92,clamp(pow(gr,3.2)*.86+.055,0.,.92)); col+=air*day*pow(gr,9.)*.35; if(low>0.) col=mix(col,haze(d),low*(1.-exp(-t/.0085)));
         }
-        gl_FragColor=vec4(col,1.);
+        gl_FragColor=vec4(col,0.);
       }` })); tri.frustumCulled = false; this.back.add(tri);
     this.models = new Map(); this.lines = new Map(); this.lineM = {}; this.dot = this.#dots(48); this.scene.add(this.dot); this.labels = []; this.bits = [];
     // Satellites pass over our own sky too, like moving stars

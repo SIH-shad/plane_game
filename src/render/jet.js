@@ -219,7 +219,7 @@ export class JetModel extends THREE.Group {
     super();
     if (!cache.has(kind)) cache.set(kind, parts(PAINT[kind]));
     const g = cache.get(kind), m = materials(shared);
-    const add = (geo, parent) => { const o = new THREE.Mesh(geo, m.skin); o.layers.enable(1); o.frustumCulled = false; parent.add(o); return o; };
+    const add = (geo, parent) => { const o = new THREE.Mesh(geo, m.skin); o.layers.enable(1); parent.add(o); return o; };
     add(g.body, this);
     this.fins = g.fins.map((geo, i) => { const o = add(geo, this); o.position.set(i ? 2.1 : -2.1, -0.1, 6.9); return o; });
     this.flaps = g.flaps.map((geo, i) => { const o = add(geo, this); o.position.set(i ? 2.7 : -2.7, 0.04, 4.2); return o; });

@@ -17,8 +17,8 @@ const SNAP = CELL * 8;
 
 // One grid that follows the camera: fine squares nearby, larger ones far away.
 function landGrid() {
-  const pos = [], stitch = [], index = [];
-  const HALF = 64;
+  const pos = [], stitch = [], parts = [];
+  const HALF = 64, Q = 32;
   for (let lod = 0; lod < 4; lod++) {
     const s = CELL << lod, base = pos.length / 3, W = HALF * 2 + 1;
     for (let j = -HALF; j <= HALF; j++) for (let i = -HALF; i <= HALF; i++) {
@@ -27,17 +27,15 @@ function landGrid() {
       const ex = Math.abs(i) === HALF && (j & 1), ez = Math.abs(j) === HALF && (i & 1);
       stitch.push(ez ? s : 0, ex ? s : 0);
     }
-    for (let j = -HALF; j < HALF; j++) for (let i = -HALF; i < HALF; i++) {
-      if (lod && i >= -HALF / 2 && i < HALF / 2 && j >= -HALF / 2 && j < HALF / 2) continue;
-      const a = base + (j + HALF) * W + i + HALF;
-      index.push(a, a + W, a + 1, a + 1, a + W, a + W + 1);
+    // Cut into pieces, so that the ones behind you are not drawn
+    for (let v = -HALF; v < HALF; v += Q) for (let u = -HALF; u < HALF; u += Q) {
+      if (lod && u >= -HALF / 2 && u < HALF / 2 && v >= -HALF / 2 && v < HALF / 2) continue;
+      const index = []; for (let j = v; j < v + Q; j++) for (let i = u; i < u + Q; i++) { const a = base + (j + HALF) * W + i + HALF; index.push(a, a + W, a + 1, a + 1, a + W, a + W + 1); }
+      parts.push({ index, s, x: (u + Q / 2) * s, z: (v + Q / 2) * s });
     }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('stitch', new THREE.Float32BufferAttribute(stitch, 2));
-  g.setIndex(index);
-  return g;
+  const P = new THREE.Float32BufferAttribute(pos, 3), T = new THREE.Float32BufferAttribute(stitch, 2);
+  return parts.map(({ index, s, x, z }) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', P); g.setAttribute('stitch', T); g.setIndex(index); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, 170, z), Math.hypot(Q / 2 * s * Math.SQRT2, 230)); return g; });
 }
 
 // A sprig of leaves, painted once. Every tree is made of these.
@@ -66,12 +64,13 @@ export class Landscape {
     const P = world.places, road = new THREE.DataTexture(P.pic, RN, RN, THREE.RedFormat, THREE.UnsignedByteType);
     road.wrapS = road.wrapT = THREE.RepeatWrapping; road.magFilter = THREE.LinearFilter; road.minFilter = THREE.LinearMipmapLinearFilter; road.generateMipmaps = true; road.anisotropy = 4; road.needsUpdate = true;
     const uniforms = { ...shared, uHM, uSnap: { value: new THREE.Vector2() }, uRoad: { value: road }, uEye: { value: new THREE.Vector3() }, uReach: { value: 100 }, uSprig: { value: sprig() }, uTown: { value: P.towns.map((b) => new THREE.Vector4(b.x, b.z, Math.sin(b.heading), Math.cos(b.heading))) }, uBase: { value: P.bases.map((b) => new THREE.Vector4(b.x, b.z, Math.sin(b.heading), Math.cos(b.heading))) } }, defines = { NB: P.bases.length, NT: P.towns.length };
+    const calm = { ...uniforms, uTime: { value: 0 } }; // tree shadows are kept between frames, so there the wind stands still
     this.uSnap = uniforms.uSnap; this.uEye = uniforms.uEye; this.uReach = uniforms.uReach;
 
     // ---------- sky ----------
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(6000, 24, 16), new THREE.ShaderMaterial({
-      uniforms: shared, side: THREE.BackSide, depthWrite: false, depthTest: false,
-      vertexShader: `varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      uniforms: shared, side: THREE.BackSide, depthWrite: false,
+      vertexShader: `varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); gl_Position.z=gl_Position.w*.9999999; }`,
       fragmentShader: COMMON + /* glsl */`
       varying vec3 vD;
       float peaks(vec2 d, float k, float seed){ vec2 p=d*k+seed; return vnoise(p)*.6+vnoise(p*2.3)*.28+vnoise(p*5.1)*.12+vnoise(p*13.)*.05+vnoise(p*31.)*.02; }
@@ -94,13 +93,13 @@ export class Landscape {
         vec2 az=normalize(d.xz); float p1=.010+.100*pow(peaks(az,7.,40.),1.8), p2=.002+.068*pow(peaks(az,11.,90.),1.7); vec3 hz=haze(d);
         float r1=smoothstep(p1+.0012,p1-.0004,d.y), r2=smoothstep(p2+.0012,p2-.0004,d.y); float rel=vnoise(vec2(atan(az.x,az.y)*60.,d.y*170.));
         c=mix(c,mix(hz,vec3(.50,.42,.64)+.06*rel,.42),r1); c=mix(c,mix(hz,vec3(.42,.34,.54)+.07*rel,.55),r2); c=mix(c,hz,smoothstep(.02,-.01,d.y));
-        gl_FragColor=vec4(c,1.);
+        gl_FragColor=vec4(c,0.);
       }`,
     }));
-    this.sky.renderOrder = -10; this.sky.frustumCulled = false; scene.add(this.sky);
+    this.sky.renderOrder = 2; /* after everything solid, so hidden sky costs nothing */ this.sky.frustumCulled = false; scene.add(this.sky);
 
     // ---------- land and sea ----------
-    const land = new THREE.Mesh(landGrid(), new THREE.ShaderMaterial({
+    const ground = new THREE.ShaderMaterial({
       uniforms, defines,
       vertexShader: VERT + LAND + /* glsl */`
       attribute vec2 stitch; uniform vec2 uSnap; varying vec3 vW;
@@ -178,8 +177,8 @@ export class Landscape {
         }
         gl_FragColor=vec4(fog(c,V,dist),1.);
       }`,
-    }));
-    land.frustumCulled = false; scene.add(land); this.land = land;
+    });
+    this.land = new THREE.Group(); for (const g of landGrid()) { const o = new THREE.Mesh(g, ground); o.renderOrder = 1; /* after houses and trees */ this.land.add(o); } scene.add(this.land);
 
     // ---------- trees ----------
     const quad = new THREE.BufferGeometry(); quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); quad.setIndex([0, 1, 2, 0, 2, 3]);
@@ -204,7 +203,7 @@ export class Landscape {
         if(vK>1.5){ vec4 s=texture2D(uSprig,vUv,-.6); a=clamp((s.a-.42)/max(fwidth(s.a),.001)+.5,0.,1.); a*=smoothstep(1.2,4.5,d); if(a*vA<uCut) discard; float sh=vSun*shadowAt(w,vec3(0.)); vec3 alb=leaf(vFam,clamp(1.25+s.g*1.7+(vId-.5)*.8,0.,3.9)); c=alb*lightOn(n,sh)*mix(.42,1.08,vIn); c+=alb*SUNLIGHT*(.16+.85*pow(max(dot(V,SUN),0.),3.))*sh*vIn*.62; }
         else { a=smoothstep(.6,1.6,d); float bark=tn(vec2(vUv.x*.5+vId,vP.y*(vK<.5?.55:.2))).a, moss=tn(vec2(vUv.x*.3,vP.y*.2+vId)).r; vec3 alb=mix(vec3(.19,.135,.115),vec3(.46,.36,.29),bark); alb=mix(alb,vec3(.30,.32,.16),smoothstep(.55,.8,moss)*.5); c=alb*lightOn(n,vSun*shadowAt(w,n))*mix(1.,.72,vP.y); }
         a*=vA; if(a<uCut) discard; gl_FragColor=vec4(fog(c,V,d),a); }` }));
-    this.trees.depthMat = new THREE.ShaderMaterial({ uniforms, defines, side: THREE.DoubleSide, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 6, vertexShader: treeVert(), fragmentShader: COMMON + SHAPE + 'varying vec2 vUv; varying float vK; void main(){ if(vK>1.5&&leaves(vUv)<.45) discard; gl_FragColor=vec4(1.); }' });
+    this.trees.depthMat = new THREE.ShaderMaterial({ uniforms: calm, defines, side: THREE.DoubleSide, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 6, vertexShader: treeVert(), fragmentShader: COMMON + SHAPE + 'varying vec2 vUv; varying float vK; void main(){ if(vK>1.5&&leaves(vUv)<.45) discard; gl_FragColor=vec4(1.); }' });
     this.trees.layers.enable(2); this.trees.frustumCulled = false; scene.add(this.trees);
 
     // Further away a tree is a single card, shaded like a ball of leaves
@@ -219,7 +218,7 @@ export class Landscape {
         // the crown is a few round clumps of leaves
         vec2 b=vec2(tn(vP*.13+o+vec2(.012,0.)).g-tn(vP*.13+o-vec2(.012,0.)).g,tn(vP*.13+o+vec2(0.,.012)).g-tn(vP*.13+o-vec2(0.,.012)).g); vec2 q=vP*.80-b*2.6; vec3 n=normalize(vR*q.x+vU*q.y+vB*sqrt(max(.06,1.-dot(q,q)))+(fine-.5)*.7);
         float sh=vSun*shadowAt(vV+cameraPosition,vec3(0.)); vec3 alb=leaf(vFam,clamp(1.45+(fine-.5)*2.1+(vId-.5)*.9,0.,3.9)); float in_=mix(.50,1.06,smoothstep(-.9,.65,vP.y+(lump-.5)*1.2)); vec3 c=alb*lightOn(n,sh)*in_; c+=alb*SUNLIGHT*pow(max(dot(V,SUN),0.),3.)*sh*(.18+.62*smoothstep(.45,.9,r)); gl_FragColor=vec4(fog(c,V,d),a); }` }));
-    this.far.depthMat = new THREE.ShaderMaterial({ uniforms, defines, side: THREE.DoubleSide, colorWrite: false, vertexShader: farVert(true), fragmentShader: COMMON + 'varying vec2 vP; varying float vId; void main(){ if(length(vP)+(tn(vP*.13+vec2(vId*7.,vId*3.)).g-.5)*.6>.86) discard; gl_FragColor=vec4(1.); }' });
+    this.far.depthMat = new THREE.ShaderMaterial({ uniforms: calm, defines, side: THREE.DoubleSide, colorWrite: false, vertexShader: farVert(true), fragmentShader: COMMON + 'varying vec2 vP; varying float vId; void main(){ if(length(vP)+(tn(vP*.13+vec2(vId*7.,vId*3.)).g-.5)*.6>.86) discard; gl_FragColor=vec4(1.); }' });
     this.far.layers.enable(2); this.far.frustumCulled = false; scene.add(this.far);
 
     // The same trees again, where the towns planted them
@@ -257,6 +256,6 @@ export class Landscape {
   update(camera, high, reach) {
     this.grass.visible = high < 40; this.trees.visible = high < 330; this.far.visible = high < 2600; this.uReach.value = reach; this.uEye.value.copy(camera.position); this.sky.position.copy(camera.position);
     const c = camera.position, n = [0, 0], F = (NEAR - 1.2) * TREE, B = (NEAR - 2.4) * TREE; for (const t of this.planted) { const dx = gap(t.x - c.x), dz = gap(t.z - c.z), d = Math.hypot(dx, dz); if (d > 1650) continue; for (const i of [0, 1]) if (i ? d > B : d < F) this.spots[i].a.array.set([c.x + dx, t.y, c.z + dz, Math.floor(t.seed * 60) + t.size / 2], n[i]++ * 4); } this.spots.forEach(({ g, a }, i) => { g.instanceCount = n[i]; a.needsUpdate = true; }); this.town.visible = n[0] > 0; this.townFar.visible = n[1] > 0;
-    this.uSnap.value.set(Math.round(camera.position.x / SNAP) * SNAP, Math.round(camera.position.z / SNAP) * SNAP);
+    this.uSnap.value.set(Math.round(camera.position.x / SNAP) * SNAP, Math.round(camera.position.z / SNAP) * SNAP); this.land.position.set(this.uSnap.value.x, 0, this.uSnap.value.y); /* only so that three.js knows where the pieces are */
   }
 }

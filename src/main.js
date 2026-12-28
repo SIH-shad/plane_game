@@ -3,6 +3,7 @@ import { World } from './sim/world.js';
 import { Game } from './sim/game.js';
 import { View, VIEWS } from './render/view.js';
 import { LEVELS } from './render/post.js';
+import { Tuner, START } from './render/tune.js';
 import { Hud } from './ui/hud.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
@@ -20,18 +21,21 @@ function boot() {
   const options = { easy: true, invert: false, quality: 0, sound: true, hunted: false, name: '', color: Math.floor(Math.random() * COLORS.length), ...load() };
   const world = new World(7), game = new Game(world), view = new View(scene3d, world), hud = new Hud(overlay, world), sound = new Sound();
   sound.on = options.sound;
-  const s = { screen: 'title', options, game, view, note: null, auto: matchMedia('(pointer: coarse)').matches ? 1 : 0, way: null, flown: 0, sat: 0, finder: new Finder(), race: false, missileWarn: 0, copied: false };
+  const s = { screen: 'title', options, game, view, note: null, auto: 0, way: null, flown: 0, sat: 0, finder: new Finder(), race: false, missileWarn: 0, copied: false };
   view.setChart(hud.chart); const desk = hud.desk; { let kept = null; try { kept = JSON.parse(localStorage.getItem('plane_game_space')); } catch { /* start with an empty sky */ } if (kept) game.space.load(kept); }
   const input = s.input = new Input(overlay, (e) => { const r = overlay.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * hud.w, y: (e.clientY - r.top) / r.height * hud.h, w: hud.w }; });
   input.zones = () => hud.zones;
 
+  const tuner = new Tuner(LEVELS.length, Number.isInteger(options.auto) ? options.auto : START); s.auto = tuner.level;
   // The 3D picture and the writing on top are two sheets. Everything on top is laid out in units of k real pixels,
   // so it has the same size on every screen, and is drawn sharp. The 3D picture gets fewer pixels on slower computers.
   function resize() {
     const dpr = devicePixelRatio || 1, W = Math.max(320, Math.round(stage.clientWidth * dpr)), H = Math.max(200, Math.round(stage.clientHeight * dpr)), small = Math.min(W, H) / dpr < 560;
-    const k = Math.max(1, Math.min(H / (small ? 290 : 330), W / (W > H ? (small ? 420 : 500) : 300))), w = W / k, h = H / k, level = LEVELS[options.quality ? options.quality - 1 : s.auto], css = Math.min(1.5, dpr) / dpr, fit = Math.min(1, Math.sqrt(2.4e6 / (W * H * css * css))) * css * level.scale;
+    const k = Math.max(1, Math.min(H / (small ? 290 : 330), W / (W > H ? (small ? 420 : 500) : 300))), w = W / k, h = H / k, level = s.level = LEVELS[options.quality ? options.quality - 1 : s.auto] || LEVELS[START], css = Math.min(1.5, dpr) / dpr, fit = Math.min(1, Math.sqrt(2.4e6 / (W * H * css * css))) * css * level.scale;
     for (const c of [scene3d, overlay]) { c.style.width = `${W / dpr}px`; c.style.height = `${H / dpr}px`; }
-    view.resize(w, h, Math.max(2, Math.round(W * fit)), Math.max(2, Math.round(H * fit)), level); hud.resize(w, h, k, W, H); s.k = k;
+    // The sheet on top costs time too on very sharp screens, so there it gets a few pixels less
+    const top = level === LEVELS[0] ? 1 : Math.min(1, Math.sqrt(2.6e6 / (W * H)));
+    view.resize(w, h, Math.max(2, Math.round(W * fit)), Math.max(2, Math.round(H * fit)), level); hud.resize(w, h, k * top, Math.round(W * top), Math.round(H * top)); s.k = k;
   }
   addEventListener('resize', resize); new ResizeObserver(resize).observe(stage);
 
@@ -115,7 +119,7 @@ function boot() {
     invite: () => { navigator.clipboard?.writeText(location.href).then(() => { s.copied = true; setTimeout(() => { s.copied = false; }, 2500); }, () => {}); },
     hunted: () => { game.hunted = options.hunted = !game.hunted; }, rescue: () => { game.mode = 'explore'; game.hunted = !!options.hunted; game.rescue(); show('play'); input.lock(); },
     style: () => { options.easy = !options.easy; game.player.flight.easy = options.easy; }, invert: () => { options.invert = !options.invert; },
-    quality: () => { options.quality = (options.quality + 1) % (LEVELS.length + 1); s.auto = 0; resize(); }, sound: () => { options.sound = !options.sound; sound.mute(!options.sound); },
+    quality: () => { options.quality = (options.quality + 1) % (LEVELS.length + 1); resize(); }, fps: () => { options.fps = !options.fps; }, sound: () => { options.sound = !options.sound; sound.mute(!options.sound); },
   };
   input.on.zone = (id) => { if (id.startsWith('sat:')) { space.pick = id.slice(4); space.preview = null; space.draw(); return true; } if (id.startsWith('d:')) { desk.press(id.slice(2)); return true; } if (id.startsWith('visit:')) { const o = game.others.get(+id.slice(6)); if (o) { const near = game.visit(o); show('play'); input.lock(); say(near ? `You are with ${o.name}` : `${o.name} is out of reach. This is the airport nearest to them`); } return true; } if (!act[id]) return false; act[id](); save(options); return true; };
   input.on.drag = (dx, dy) => (s.screen === 'space' ? void (input.eye.yaw -= dx * 0.008, input.eye.pitch = Math.max(-1.3, Math.min(view.globe ? 1.3 : 0.25, input.eye.pitch - dy * 0.008))) : s.screen === 'desk' ? desk : hud.chart).drag(dx, dy); input.on.wheel = (d, x, y) => (s.screen === 'space' ? void (view.dist = Math.max(9, Math.min(180, view.dist * (d > 0 ? 0.87 : 1.15)))) : s.screen === 'desk' ? desk.zoom(d) : hud.chart.zoom(d, x, y, hud.w, hud.h)); input.on.tap = (x, y) => { if (s.screen === 'space') return; if (s.screen === 'desk') return desk.tap(x, y); const p = hud.chart.world_(x, y, hud.w, hud.h); if (!bombing()) { s.way = p; return; } const q = hud.chart.world_(x + 8, y, hud.w, hud.h); choose(p, Math.abs(gap(q.x - p.x))); };
@@ -151,21 +155,18 @@ function boot() {
     if (s.way && !s.race && !bombing() && Math.hypot(gap(game.body.pos.x - s.way.x), gap(game.body.pos.z - s.way.z)) < 14) { s.way = null; say('You are here'); }
     view.events(game.events); hud.events(game.events, game.player); sound.events(game.events, game.player); game.events.length = 0;
     if (s.screen === 'play') sound.engine(game, dt); { const R = view.rumble, live_ = s.screen === 'play' || s.screen === 'space', b = live_ && game.space.busy(), n = b ? Math.ceil(b.jobs[0].at - game.space.time()) : 0; sound.rocket(live_ ? R.loud : 0); if (n !== s.count) { s.count = n; if (n >= 0 && n <= 10 && b && (view.watch || s.screen === 'space' || game.centre.far(game.body.pos) < 2500)) sound.tick(n === 0); } }
-    if (s.screen !== 'map' && s.screen !== 'desk') view.draw(game, live ? dt : 0, input.eye, s.screen === 'play' ? input.look : null); hud.draw(s, dt);
+    if (s.screen !== 'map' && s.screen !== 'desk') view.draw(game, live ? dt : 0, input.eye, s.screen === 'play' ? input.look : null); hud.draw(s, dt); if (options.fps) hud.speed(s);
   }
 
   // In a hidden tab the browser stops drawing. Keep your body in the shared world going, slowly.
   setInterval(() => { if (!net || !document.hidden) return; Object.assign(game.input, IDLE, { brake: true }); Object.assign(game.player.input, IDLE); for (let i = 0; i < 10; i++) { net.frame(0.1); game.update(0.1); } game.events.length = 0; net.send(true); }, 1000);
 
-  let last = 0, slow = 0, seen = 0;
+  let last = 0; { const x = view.gl.getContext(), e = x.getExtension('WEBGL_debug_renderer_info'), name = String(x.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : x.RENDERER)); if (/swiftshader|llvmpipe|basic render/i.test(name)) $('slow').hidden = false; }
   function loop(now) {
     if (!s.stop) requestAnimationFrame(loop);
-    const dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now; frame(dt);
-    // Slow computer? Make the picture a little simpler instead of dropping frames. If that does not help
-    // (some laptops hold every page at 30 pictures a second to save power), go back to the nicer one and stay there.
-    if (options.quality || s.screen === 'map' || s.screen === 'desk' || s.screen === 'space' || view.watch || ++seen < 45) return; slow = slow ? slow * 0.97 + dt * 0.03 : dt;
-    if (seen === 150 && s.was && slow > s.was * 0.93) { s.auto = s.best; s.settled = true; resize(); } if (s.settled) return;
-    if (slow > 0.0245 && seen > 160 && s.auto < LEVELS.length - 1) { if (!s.was) s.best = s.auto; s.was = slow; s.auto++; slow = 0; seen = 0; resize(); }
+    const gone = (now - last) / 1000 || 0.016; last = now; frame(Math.min(0.05, gone));
+    // Every computer is different: pick the nicest picture that stays smooth. The big menus are not a fair test.
+    s.fps = tuner.fps; if (['map', 'desk', 'space'].includes(s.screen) || view.watch) return; if (tuner.frame(gone) && !options.quality) { s.auto = options.auto = tuner.level; save(options); resize(); }
   }
   overlay.style.cursor = 'default'; input.menu = true; resize(); $('loading').remove(); requestAnimationFrame(loop);
   window.planeGame = { desk, space, watch, openSpace, get net() { return net; }, s, frame, input, resize, stop() { s.stop = true; } };

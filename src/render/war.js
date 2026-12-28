@@ -28,7 +28,7 @@ export class HeliModel extends THREE.Group {
     super(); const m = (g) => { const o = paintMesh(g, shared); this.add(o); return o; }; m(hull()); this.gun = m(once('heligun', (b) => { b.box(0, -0.05, -0.8, 0.06, 0.06, 0.8, STEEL); b.box(0, 0, 0, 0.14, 0.14, 0.25, DARK); })); this.gun.position.set(0, -1.12, -5.0);
     this.rotor = m(once('rotor', (b) => { for (let i = 0; i < 4; i++) { b.move(0, 0, 0, i * Math.PI / 2); b.box(0, 0, -3.3, 0.17, 0.035, 2.9, DARK, STEEL); b.box(0, 0.01, -5.9, 0.17, 0.04, 0.25, YELLOW); } b.move(0, 0, 0); b.box(0, 0, 0, 0.3, 0.1, 0.3, STEEL); })); this.rotor.position.y = 2.02;
     this.tail = m(once('tailrotor', (b) => { b.box(0, 0.5, 0, 0.03, 0.5, 0.09, DARK, YELLOW); b.box(0, -0.5, 0, 0.03, 0.5, 0.09, DARK, YELLOW); })); this.tail.position.set(0.32, 1.6, 8.4);
-    this.disc = blurDisc(shared, 6.15, 4, 7); this.disc.rotation.x = -Math.PI / 2; this.disc.position.y = 2.06; this.disc2 = blurDisc(shared, 1.0, 2, 11); this.disc2.rotation.y = Math.PI / 2; this.disc2.position.set(0.34, 1.6, 8.4); this.add(this.disc, this.disc2); this.turn = 0; this.rate = 0; this.traverse((o) => { o.frustumCulled = false; });
+    this.disc = blurDisc(shared, 6.15, 4, 7); this.disc.rotation.x = -Math.PI / 2; this.disc.position.y = 2.06; this.disc2 = blurDisc(shared, 1.0, 2, 11); this.disc2.rotation.y = Math.PI / 2; this.disc2.position.set(0.34, 1.6, 8.4); this.add(this.disc, this.disc2); this.turn = 0; this.rate = 0; this.traverse((o) => { o.frustumCulled = !!o.geometry?.attributes.mat; });
   }
   pose(v, dt) { const f = v.flight, want = f.dead ? (f.landed ? 0 : 0.35) : f.landed ? (f.throttle > 0.05 ? 0.3 + f.throttle : 0) : 1; this.rate += (want - this.rate) * (1 - Math.exp(-1.3 * dt)); this.turn += this.rate * dt * 26; this.rotor.rotation.y = this.turn; this.tail.rotation.x = this.turn * 2.3; const fast = this.rate > 0.62; this.disc.visible = this.disc2.visible = fast; this.rotor.visible = this.tail.visible = !fast; this.gun.rotation.x = f.aim - (f.pitch || 0); }
 }
@@ -47,7 +47,7 @@ const wing = () => once('bomber', (b) => {
 export class BomberModel extends THREE.Group {
   constructor(shared) {
     super(); const m = (g) => { const o = paintMesh(g, shared); this.add(o); return o; }; m(wing()); this.doors = [-1, 1].map((s) => { const o = m(once('baydoor', (b) => b.box(0, -0.55, 0, 0.05, 0.55, 2.4, PLUM3, GOLD))); o.position.set(s * 1.35, -0.6, -0.6); return o; });
-    this.gear = m(once('bombergear', (b) => { for (const [x, z] of [[0, -6.4], [-3.2, 1.2], [3.2, 1.2]]) { b.pill([x, -0.4, z], [x, -2.05, z], 0.1, 0.08, STEEL, 8); b.pill([x, -0.6, z + 0.9], [x, -1.7, z], 0.05, 0.05, STEEL, 6); for (const q of [-0.24, 0.24]) b.wheel(x + q, -2.08, z, 0.42, 0.14, DARK, STEEL); } })); this.open = 0; this.traverse((o) => { o.frustumCulled = false; });
+    this.gear = m(once('bombergear', (b) => { for (const [x, z] of [[0, -6.4], [-3.2, 1.2], [3.2, 1.2]]) { b.pill([x, -0.4, z], [x, -2.05, z], 0.1, 0.08, STEEL, 8); b.pill([x, -0.6, z + 0.9], [x, -1.7, z], 0.05, 0.05, STEEL, 6); for (const q of [-0.24, 0.24]) b.wheel(x + q, -2.08, z, 0.42, 0.14, DARK, STEEL); } })); this.open = 0; this.traverse((o) => { o.frustumCulled = !!o.geometry?.attributes.mat; });
   }
   pose(v, dt, open) { this.gear.visible = v.flight.gear > 0.3; this.open += ((open ? 1 : 0) - this.open) * (1 - Math.exp(-6 * dt)); this.doors.forEach((d, i) => { d.visible = this.open > 0.05; d.scale.y = this.open; d.rotation.z = (i ? 1 : -1) * 0.25 * this.open; }); }
 }
@@ -124,7 +124,7 @@ const SET = {
 export class Front {
   constructor(scene, shared) { this.scene = scene; this.shared = shared; this.t = new Map(); this.air = new Map();
     this.dishes = new Map(); }
-  #mesh(kind, ok) { const o = paintMesh(once(`${kind}${ok}`, (b) => SET[kind](b, ok)), this.shared); o.frustumCulled = false; o.edge.frustumCulled = false; return o; }
+  #mesh(kind, ok) { const o = paintMesh(once(`${kind}${ok}`, (b) => SET[kind](b, ok)), this.shared); return o; }
   update(war, cam, dt, puffs, ribbons, time) {
     for (const t of war.targets) { if (t.mover) { this.#drone(t, cam, dt, puffs, time); continue; }
       const dx = gap(t.x - cam.x), dz = gap(t.z - cam.z), near = Math.hypot(dx, dz) < 5200; let e = this.t.get(t.id); if (!near) { if (e) { e.a.visible = e.b.visible = false; if (e.d) e.d.visible = false; } continue; }
@@ -141,7 +141,7 @@ export class Front {
   // A drone on its rounds, or going down
   #drone(t, cam, dt, puffs, time) {
     const dx = gap(t.x - cam.x), dz = gap(t.z - cam.z), d = Math.hypot(dx, dz); let e = this.t.get(t.id); if (d > 7000) { if (e) e.o.visible = false; return; }
-    if (!e) { const o = t.kind === 'copter' ? new HeliModel(this.shared) : paintMesh(DRONE[t.kind](), this.shared); o.traverse((q) => { q.frustumCulled = false; }); e = { o, gone: t.alive ? 0 : 99, smoke: 0, drop: 0, vy: 0, wake: 0 }; this.scene.add(o); this.t.set(t.id, e); }
+    if (!e) { const o = t.kind === 'copter' ? new HeliModel(this.shared) : paintMesh(DRONE[t.kind](), this.shared); o.traverse((q) => { q.frustumCulled = !!q.geometry?.attributes.mat; }); e = { o, gone: t.alive ? 0 : 99, smoke: 0, drop: 0, vy: 0, wake: 0 }; this.scene.add(o); this.t.set(t.id, e); }
     const o = e.o, S = Math.sin(t.heading), C = Math.cos(t.heading); let x = cam.x + dx, y = t.y, z = cam.z + dz, pitch = 0, roll = t.air ? -t.lean * 0.45 : 0; if (t.alive) { e.gone = e.drop = e.vy = 0; if (!t.air) { y = Math.sin(time * 0.6 + t.id) * 0.25; roll = Math.sin(time * 0.5 + t.id) * 0.012; } o.visible = true; }
     else { e.gone += dt; if (t.air) { e.vy += 11 * dt; e.drop += e.vy * dt; x += S * t.speed * 0.8 * e.gone; z -= C * t.speed * 0.8 * e.gone; y -= e.drop; pitch = -Math.min(1, e.gone * 0.4); roll += e.gone * 1.4; const g = war_ground(x, z); o.visible = e.gone < 40 && y > g; if (!o.visible && !e.down && e.gone < 40) { e.down = true; puffs.explode({ x, y: g + 2, z }, 1.6); } } else { y = -Math.min(24, e.gone * 1.1); pitch = Math.min(0.4, e.gone * 0.03); roll = Math.min(0.5, e.gone * 0.04); o.visible = e.gone < 24; } }
     if (t.alive) e.down = false; o.position.set(x, y, z); o.quaternion.setFromAxisAngle(UP, -t.heading).multiply(Q.setFromAxisAngle(RIGHT, pitch)).multiply(Q.setFromAxisAngle(BACK, roll)); if (t.air && t.alive) o.scale.setScalar(Math.max(1, Math.min(2.6, d / 900))); else o.scale.setScalar(1);

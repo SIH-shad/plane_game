@@ -123,7 +123,7 @@ export class View {
       this.puffs.add(1, _v, null, 0.9, 0, 0.05);
     }
     this.ribbons.end(); this.puffs.update(dt);
-    const high = Math.max(0, cam.y - this.world.surface(cam.x, cam.z)), reach = clamp(48 + high * 1.5, 64, 620); if (!this.under) { this.land.update(this.camera, high, reach * 1.5); this.town.update(this.camera); } this.scars.update(dt); this.bunker?.update(game.war, this.under, cam);
+    const high = Math.max(0, cam.y - this.world.surface(cam.x, cam.z)), reach = clamp(48 + high * 1.5, 64, 620); if (!this.under) { this.land.update(this.camera, high, reach * 1.5); this.town.update(this.camera, this.post.level.far); } this.scars.update(dt); this.bunker?.update(game.war, this.under, cam);
     this.#picture(reach);
   }
 
@@ -137,7 +137,7 @@ export class View {
   // Shadows first, then the scene, then glow and sun rays on top
   #picture(reach) {
     const c = this.camera, P = this.post, gl = this.gl, S = this.sun; this.shared.uShadowOn.value = this.under ? 0 : 1;
-    if (!this.under) { c.getWorldDirection(_v); _v.y = 0; if (_v.lengthSq() > 1e-4) _v.normalize(); else _v.set(0, 0, 0); _w.copy(c.position).addScaledVector(_v, reach * 0.62); _w.y = this.world.surface(_w.x, _w.z) * 0.6 + Math.min(this.at.y, c.position.y) * 0.4; P.shadows(this.scene, _w, reach, this.land.leafy); }
+    if (!this.under) { c.getWorldDirection(_v); _v.y = 0; if (_v.lengthSq() > 1e-4) _v.normalize(); else _v.set(0, 0, 0); _w.copy(c.position).addScaledVector(_v, reach * 0.62); _w.y = this.world.surface(_w.x, _w.z) * 0.6 + Math.min(this.at.y, c.position.y) * 0.4; P.shadows(this.scene, _w, reach, this.land.leafy, c.position); }
     _v.set(...SUN); const front = c.getWorldDirection(_w).dot(_v); _v.multiplyScalar(1000).add(c.position).project(c); S.set(_v.x * 0.5 + 0.5, _v.y * 0.5 + 0.5, 0); const off = Math.max(0, Math.abs(_v.x) - 1, Math.abs(_v.y) - 1); S.z = this.under || front < 0.05 ? 0 : clamp(1 - off * 1.6, 0, 1) * clamp((front - 0.05) * 4, 0, 1);
     gl.setRenderTarget(P.main); gl.render(this.scene, c); P.finish(S);
   }

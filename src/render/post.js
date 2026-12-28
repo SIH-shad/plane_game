@@ -13,17 +13,22 @@ export function noiseTexture(S = 512) {
 
 const V = 'varying vec2 u; void main(){ u=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }';
 // How hard the computer has to work: picture size, edge smoothing, shadows, glow
-export const LEVELS = [{ name: 'HIGH', scale: 1, ms: 4, shadow: 2048, rays: true }, { name: 'MEDIUM', scale: 0.8, ms: 4, shadow: 2048, rays: true }, { name: 'LOW', scale: 0.62, ms: 2, shadow: 1024, rays: true }, { name: 'LOWEST', scale: 0.46, ms: 0, shadow: 1024, rays: false }];
+// scale: share of the full number of pixels along each side. ms: samples for smooth edges. far: how far small things are drawn
+export const LEVELS = [{ name: 'BEST', scale: 1, ms: 4, shadow: 2048, rays: true, far: 1.3 }, { name: 'HIGH', scale: 0.87, ms: 2, shadow: 2048, rays: true, far: 1 }, { name: 'MEDIUM', scale: 0.74, ms: 2, shadow: 2048, rays: true, far: 1 }, { name: 'LOW', scale: 0.6, ms: 2, shadow: 1024, rays: true, far: 0.8 }, { name: 'LOWEST', scale: 0.46, ms: 0, shadow: 1024, rays: false, far: 0.6 }, { name: 'FASTEST', scale: 0.36, ms: 0, shadow: 1024, rays: false, far: 0.5 }];
+
+// The layer of things that cast a shadow but never move
+export const STILL = 3;
 
 export class Post {
   constructor(gl, shared) {
     this.gl = gl; this.shared = shared; const T = gl.extensions.has('EXT_color_buffer_float') || gl.extensions.has('EXT_color_buffer_half_float') ? THREE.HalfFloatType : THREE.UnsignedByteType; this.type = T;
     this.tri = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))); this.tri.frustumCulled = false; this.cam = new THREE.OrthographicCamera(); this.scene = new THREE.Scene(); this.scene.add(this.tri);
     const M = (f, u) => new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: u, vertexShader: V, fragmentShader: `precision highp float; varying vec2 u; ${f}` });
-    // What glows: anything brighter than white. The open sky near the sun feeds the rays.
-    this.bright = M(`uniform sampler2D t,z; uniform vec2 px; uniform vec3 sun; uniform float asp;
+    // What glows: anything brighter than white. The open sky near the sun feeds the rays. The sky leaves a 0 in the picture's
+    // fourth channel, so no depth has to be copied for this.
+    this.bright = M(`uniform sampler2D t; uniform vec2 px; uniform vec3 sun; uniform float asp;
       void main(){ vec3 c=vec3(0.); for(int i=0;i<4;i++){ vec2 o=vec2(i<2?-1.:1.,(i==0||i==2)?-1.:1.)*px; c+=min(texture2D(t,u+o).rgb,vec3(6.)); } c*=.25; float l=max(c.r,max(c.g,c.b)); vec3 b=c*smoothstep(.92,1.5,l);
-        float sky=step(.99999,texture2D(z,u).r); vec2 d=(u-sun.xy)*vec2(asp,1.); float s=sky*sun.z*exp(-dot(d,d)*7.)*clamp(l,0.,1.4); gl_FragColor=vec4(b,s); }`, { t: { value: null }, z: { value: null }, px: { value: new THREE.Vector2() }, sun: { value: new THREE.Vector3() }, asp: { value: 1 } });
+        float sky=clamp(1.-texture2D(t,u).a,0.,1.); vec2 d=(u-sun.xy)*vec2(asp,1.); float s=sky*sun.z*exp(-dot(d,d)*7.)*clamp(l,0.,1.4); gl_FragColor=vec4(b,s); }`, { t: { value: null }, px: { value: new THREE.Vector2() }, sun: { value: new THREE.Vector3() }, asp: { value: 1 } });
     this.blur = M(`uniform sampler2D t; uniform vec2 d; void main(){ vec4 c=texture2D(t,u)*.227; c+=(texture2D(t,u+d*1.385)+texture2D(t,u-d*1.385))*.316; c+=(texture2D(t,u+d*3.231)+texture2D(t,u-d*3.231))*.0703; gl_FragColor=c; }`, { t: { value: null }, d: { value: new THREE.Vector2() } });
     this.rays = M(`uniform sampler2D t; uniform vec3 sun; float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
       void main(){ vec2 d=(sun.xy-u)/22.*.92; vec2 p=u+d*h(gl_FragCoord.xy); float s=0.,w=1.,k=0.; for(int i=0;i<22;i++){ s+=texture2D(t,p).a*w; k+=w; w*=.955; p+=d; } gl_FragColor=vec4(s/k*sun.z); }`, { t: { value: null }, sun: { value: new THREE.Vector3() } });
@@ -40,27 +45,38 @@ export class Post {
   }
   resize(w, h, level) {
     this.level = level; this.w = w; this.h = h; for (const k of ['main', 'half', 'half2', 'low', 'low2', 'ray', 'out']) this[k]?.dispose(); const rt = (a, b, o = {}) => new THREE.WebGLRenderTarget(Math.max(1, a | 0), Math.max(1, b | 0), { type: this.type, depthBuffer: false, ...o });
-    this.main = rt(w, h, { samples: level.ms, depthBuffer: true, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) }); this.half = rt(w / 4, h / 4); this.half2 = rt(w / 4, h / 4); this.low = rt(w / 14, h / 14); this.low2 = rt(w / 14, h / 14); this.ray = rt(w / 4, h / 4); this.out = rt(w, h, { type: THREE.UnsignedByteType });
-    if (this.shadowSize !== level.shadow) { this.shadowSize = level.shadow; this.sm?.dispose(); const z = new THREE.DepthTexture(level.shadow, level.shadow, THREE.UnsignedIntType); z.compareFunction = THREE.LessEqualCompare; z.magFilter = z.minFilter = THREE.LinearFilter; this.sm = new THREE.WebGLRenderTarget(level.shadow, level.shadow, { depthTexture: z }); this.shared.uShadow.value = z; }
+    this.main = rt(w, h, { samples: level.ms, depthBuffer: true, resolveDepthBuffer: false }); this.half = rt(w / 4, h / 4); this.half2 = rt(w / 4, h / 4); this.low = rt(w / 14, h / 14); this.low2 = rt(w / 14, h / 14); this.ray = rt(w / 4, h / 4); this.out = rt(w, h, { type: THREE.UnsignedByteType });
+    if (this.shadowSize !== level.shadow) { this.shadowSize = level.shadow; this.sm?.dispose(); this.still?.dispose(); const map = () => { const z = new THREE.DepthTexture(level.shadow, level.shadow, THREE.UnsignedIntType); z.compareFunction = THREE.LessEqualCompare; z.magFilter = z.minFilter = THREE.LinearFilter; return new THREE.WebGLRenderTarget(level.shadow, level.shadow, { depthTexture: z }); }; this.sm = map(); this.still = map(); this.shared.uShadow.value = this.sm.depthTexture; this.lit = null; }
     this.shared.uCut.value = level.ms ? 0.04 : 0.5;
   }
   #pass(m, to) { this.tri.material = m; this.gl.setRenderTarget(to); this.gl.render(this.scene, this.cam); }
 
-  // Draw everything that casts a shadow, seen from the sun. `leafy` things bring their own simple material.
-  shadows(scene, at, R, leafy) {
-    const c = this.sunCam, L = new THREE.Vector3(...LIGHT), S = this.shadowSize, F = 1000; c.up.set(0, 1, 0); c.position.set(0, 0, 0); c.lookAt(L.clone().negate()); c.updateMatrixWorld(); // stop the shadow edges from crawling: move in whole texels
-    const q = at.clone().applyMatrix4(c.matrixWorldInverse.copy(c.matrixWorld).invert()), t = 2 * R / S; q.x = Math.round(q.x / t) * t; q.y = Math.round(q.y / t) * t; q.applyMatrix4(c.matrixWorld); c.position.copy(q).addScaledVector(L, F); c.left = c.bottom = -R; c.right = c.top = R; c.near = 10; c.far = F * 2; c.updateProjectionMatrix(); c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert();
-    this.shared.uSM.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); const gl = this.gl, was = gl.autoClear; gl.setRenderTarget(this.sm); gl.clear(); gl.autoClear = false; c.layers.set(1); scene.overrideMaterial = this.depth; gl.render(scene, c); scene.overrideMaterial = null;
-    const keep = leafy.map((o) => o.material); leafy.forEach((o) => { o.material = o.depthMat; }); c.layers.set(2); gl.render(scene, c); leafy.forEach((o, i) => { o.material = keep[i]; }); gl.autoClear = was;
+  // Everything that casts a shadow, seen from the sun. Houses and trees do not move, so their shadows are drawn once over a
+  // slightly larger area and kept until you have moved on. Each frame only adds what does move: people, cars, planes.
+  // `leafy` things bring their own simple material. eye: where you look from, because trees change with distance.
+  shadows(scene, at, R, leafy, eye = at) {
+    const c = this.sunCam, gl = this.gl, S = this.shadowSize, was = gl.autoClear, k = this.lit, turn = scene.matrixWorldAutoUpdate; scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; gl.autoClear = false;
+    const old = !k || k.at.distanceTo(at) > k.R * 0.13 || k.eye.distanceTo(eye) > k.R * 0.13 || R > k.R * 0.9 || R < k.R * 0.6; this.redrawn = old;
+    if (old) {
+      R *= 1.2; const F = 1000, L = new THREE.Vector3(...LIGHT); this.lit = { at: at.clone(), eye: eye.clone(), R }; c.up.set(0, 1, 0); c.position.set(0, 0, 0); c.lookAt(L.clone().negate()); c.updateMatrixWorld(); // stop the shadow edges from crawling: move in whole texels
+      const q = at.clone().applyMatrix4(c.matrixWorldInverse.copy(c.matrixWorld).invert()), t = 2 * R / S; q.x = Math.round(q.x / t) * t; q.y = Math.round(q.y / t) * t; q.applyMatrix4(c.matrixWorld); c.position.copy(q).addScaledVector(L, F); c.left = c.bottom = -R; c.right = c.top = R; c.near = 10; c.far = F * 2; c.updateProjectionMatrix(); c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert(); this.shared.uSM.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+      gl.setRenderTarget(this.still); gl.clear(); c.layers.set(STILL); scene.overrideMaterial = this.depth; gl.render(scene, c); scene.overrideMaterial = null;
+      const keep = leafy.map((o) => o.material); leafy.forEach((o) => { o.material = o.depthMat; }); c.layers.set(2); gl.render(scene, c); leafy.forEach((o, i) => { o.material = keep[i]; });
+    }
+    this.#copy(this.still, this.sm, S); c.layers.set(1); scene.overrideMaterial = this.depth; gl.render(scene, c); scene.overrideMaterial = null; gl.autoClear = was; scene.matrixWorldAutoUpdate = turn;
+  }
+  #copy(from, to, S) {
+    const gl = this.gl, x = gl.getContext(), fb = (t) => gl.properties.get(t).__webglFramebuffer; if (!fb(to)) gl.setRenderTarget(to), gl.clear(); gl.setRenderTarget(null);
+    gl.state.bindFramebuffer(x.READ_FRAMEBUFFER, fb(from)); gl.state.bindFramebuffer(x.DRAW_FRAMEBUFFER, fb(to)); x.disable(x.SCISSOR_TEST); x.blitFramebuffer(0, 0, S, S, 0, 0, S, S, x.DEPTH_BUFFER_BIT, x.NEAREST); gl.state.bindFramebuffer(x.READ_FRAMEBUFFER, null); gl.state.bindFramebuffer(x.DRAW_FRAMEBUFFER, null); gl.setRenderTarget(to);
   }
 
   // sun: where the sun is on screen (0 to 1) and how strongly its rays show
   finish(sun) {
     const B = this.bright.uniforms, U = this.blur.uniforms, blur = (a, b, k) => { for (let i = 0; i < k; i++) { U.t.value = a.texture; U.d.value.set((1 + i) / a.width, 0); this.#pass(this.blur, b); U.t.value = b.texture; U.d.value.set(0, (1 + i) / a.height); this.#pass(this.blur, a); } };
-    B.t.value = this.main.texture; B.z.value = this.main.depthTexture; B.px.value.set(1 / this.w, 1 / this.h); B.sun.value.copy(sun); B.asp.value = this.w / this.h; this.#pass(this.bright, this.half);
+    B.t.value = this.main.texture; B.px.value.set(1 / this.w, 1 / this.h); B.sun.value.copy(sun); B.asp.value = this.w / this.h; this.#pass(this.bright, this.half);
     const on = this.level.rays && sun.z > 0.01; if (on) { this.rays.uniforms.t.value = this.half.texture; this.rays.uniforms.sun.value.copy(sun); this.#pass(this.rays, this.ray); U.t.value = this.ray.texture; }
     blur(this.half, this.half2, 1); U.t.value = this.half.texture; U.d.value.set(1.5 / this.half.width, 0); this.#pass(this.blur, this.low); blur(this.low, this.low2, 2);
-    const X = this.mix.uniforms; X.t.value = this.main.texture; X.a.value = this.half.texture; X.b.value = this.low.texture; X.r.value = this.ray.texture; X.on.value = on ? 1 : 0; X.time.value = this.shared.uTime.value % 10; this.#pass(this.mix, this.out);
+    const X = this.mix.uniforms; X.t.value = this.main.texture; X.a.value = this.half.texture; X.b.value = this.low.texture; X.r.value = this.ray.texture; X.on.value = on ? 1 : 0; X.time.value = this.shared.uTime.value % 10; const soft = this.level.ms < 4; this.#pass(this.mix, soft ? this.out : null); if (!soft) return;
     this.fxaa.uniforms.t.value = this.out.texture; this.fxaa.uniforms.px.value.set(1 / this.w, 1 / this.h); this.#pass(this.fxaa, null);
   }
 }

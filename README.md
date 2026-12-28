@@ -2,7 +2,7 @@
 
 A smooth 3D open world that runs in the browser. Walk, swim, drive, sail and fly around autumn islands at sunset, alone or with up to 20 friends in one shared world.
 
-**Version 0.7.1**: boosters that come home. Place the little engines, write the landing code, and set the first stage down on its pad. The space centre has real rockets, real orbits and the real Earth.
+**Version 0.7.2**: runs much smoother. New in 0.7.1: boosters that come home. Place the little engines, write the landing code, and set the first stage down on its pad. The space centre has real rockets, real orbits and the real Earth.
 
 **Play:** <https://sih-shad.github.io/plane_game/>
 
@@ -133,7 +133,9 @@ The world is 16 km across and wraps round, so you never reach an edge.
 
 ## Picture quality
 
-The game starts at high quality and lowers it by itself if your computer is too slow. To choose it yourself, press P and click **Picture quality**: auto, high, medium, low or lowest. It needs a browser with WebGL 2, which every current one has.
+The game picks the nicest picture that still runs at about 60 pictures a second (FPS) on your computer, and remembers it. To choose it yourself, press P and click **Picture quality**: auto, best, high, medium, low, lowest or fastest. **Show FPS** in the same menu shows the speed in the corner. It needs a browser with WebGL 2, which every current one has.
+
+Still slow? Plug the laptop in. In the browser settings, turn on **graphics acceleration**. If your Windows laptop has two graphics cards, open Settings > System > Display > Graphics, add your browser and choose **High performance**.
 
 ## Controls
 
@@ -237,6 +239,7 @@ src/sim/solid.js        what you can stand on and bump into
 src/sim/game.js         getting in and out, fuel, weapons, damage, enemy pilots
 src/render/             sky, sea, land, trees, models, buildings, effects, cameras
 src/render/post.js      shadows, glow, sun rays, quality levels
+src/render/tune.js      picks the picture quality that stays smooth
 src/render/space.js     the Earth from space, stars, chase camera
 src/ui/                 HUD, map, launch desk, rocket computer, cockpit, text
 tests/                  "npm test" flies, drives, sails and swims by itself
@@ -256,6 +259,7 @@ After changing anything in the world, run `npm run build`. It also refreshes the
 - [x] 0.6 New graphics, real towns, jungle bases, rooftop landings
 - [x] 0.7 Space centre: build and program rockets, real orbits, satellites you can move
 - [x] 0.7.1 Boosters that fly home and land, with your own code
+- [x] 0.7.2 Smoother: about half the drawing work, automatic picture quality, FPS display
 - [ ] 0.8 Satellites at work: GPS in cars, planes and missiles, radar that sees further
 - [ ] 0.9 A home for everyone, invites, and a database that remembers
 - [ ] 0.10 The big ship: pool, kitchen, fishing, cabins, table tennis

@@ -9,6 +9,7 @@ import { Vector3 } from 'three';
 import { COLORS, BRIGHT } from '../config.js';
 import { orbit } from '../sim/orbit.js';
 import { num, height, span } from './dom.js';
+import { LEVELS } from '../render/post.js';
 const W = '#fff7ea', DIM = '#cdbfe0', INK = '#1b1530', RED = '#ff5a4d', GOLD = '#ffcb52', GREEN = '#8df0a4';
 const _a = new Vector3(), TH = (n) => `${n}${['TH', 'ST', 'ND', 'RD'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'TH'}`, clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${Math.floor(ms / 100) % 10}`;
 
@@ -67,6 +68,9 @@ export class Hud {
     if (input.touch) this.#touch(s);
     if (s.screen === 'pause') this.#menu(s); if (s.screen === 'players') this.#players(s);
   }
+
+  // Pictures a second, and which picture quality is in use
+  speed(s) { const n = Math.round(s.fps || 0); text(this.c, `${n} FPS  ${s.level?.name || ''}`, 8, 8, n >= 50 ? GREEN : n >= 30 ? GOLD : RED, 1, 0, INK); }
 
   // Names of the satellites on the big Earth
   #globe(s) {
@@ -253,7 +257,7 @@ export class Hud {
 
   #menu(s) {
     const { c, w, h } = this, o = s.options, g = s.game; c.fillStyle = 'rgba(27,21,48,.72)'; c.fillRect(0, 0, w, h);
-    const on = !!g.net, rows = [['resume', 'KEEP GOING', 1], ['openmap', 'MAP'], ...(on ? [['players', 'PLAYERS'], ['race', s.way ? 'RACE TO MY MARKER' : 'START A RACE'], ['invite', s.copied ? 'LINK COPIED' : 'COPY THE LINK FOR FRIENDS']] : []), ...(g.mode === 'explore' && !on ? [['hunted', `ENEMY JETS  ${g.hunted ? 'ON' : 'OFF'}`]] : []), ['rescue', 'GO TO THE NEAREST AIRPORT'], ['style', `FLYING  ${o.easy ? 'EASY' : 'PRO (FULL LOOPS AND ROLLS)'}`], ['invert', `UP MEANS  ${o.invert ? 'NOSE DOWN' : 'NOSE UP'}`], ['quality', `PICTURE QUALITY  ${['AUTO', 'HIGH', 'MEDIUM', 'LOW', 'LOWEST'][o.quality] || 'AUTO'}`], ['sound', `SOUND  ${o.sound ? 'ON' : 'OFF'}`], ...(on ? [['quit', 'LEAVE THE ONLINE WORLD']] : [])];
+    const on = !!g.net, rows = [['resume', 'KEEP GOING', 1], ['openmap', 'MAP'], ...(on ? [['players', 'PLAYERS'], ['race', s.way ? 'RACE TO MY MARKER' : 'START A RACE'], ['invite', s.copied ? 'LINK COPIED' : 'COPY THE LINK FOR FRIENDS']] : []), ...(g.mode === 'explore' && !on ? [['hunted', `ENEMY JETS  ${g.hunted ? 'ON' : 'OFF'}`]] : []), ['rescue', 'GO TO THE NEAREST AIRPORT'], ['style', `FLYING  ${o.easy ? 'EASY' : 'PRO (FULL LOOPS AND ROLLS)'}`], ['invert', `UP MEANS  ${o.invert ? 'NOSE DOWN' : 'NOSE UP'}`], ['quality', `PICTURE QUALITY  ${LEVELS[o.quality - 1]?.name || `AUTO (${s.level?.name || ''})`}`], ['fps', `SHOW FPS  ${o.fps ? 'ON' : 'OFF'}`], ['sound', `SOUND  ${o.sound ? 'ON' : 'OFF'}`], ...(on ? [['quit', 'LEAVE THE ONLINE WORLD']] : [])];
     const gapY = Math.min(23, (h - 50) / rows.length), y = Math.round((h - rows.length * gapY) / 2 + 12); text(c, on ? 'MENU' : 'PAUSED', w / 2, y - 22, W, 2, 0.5, INK); rows.forEach(([id, l, hot], i) => this.#button(id, w / 2 - 108, y + i * gapY, 216, gapY - 4, l, hot));
   }
 

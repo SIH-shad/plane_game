@@ -1,10 +1,11 @@
 // Buildings, bridges, docks and airport things. Each place is one mesh, so hundreds of
-// houses cost almost nothing to draw.
+// houses cost almost nothing to draw. Small parts are kept apart, so that far places are drawn without them.
 import * as THREE from 'three';
 import { Builder, rgb, as, paintMesh } from './jet.js';
 import { gap } from '../sim/places.js';
 import { FORT } from './war.js';
 import { centreBuild } from './centre.js';
+import { STILL } from './post.js';
 
 const C = (hex, mat = 'matte', k = 1) => as(rgb(hex, k), mat), pick = (L, s) => L[Math.floor(Math.abs(s) * 997) % L.length], dim = (c, k) => ({ r: c.r * k, g: c.g * k, b: c.b * k, m: c.m });
 const DARK = C(0x2b2830), IRON = C(0x3a3940, 'metal'), WHITE = C(0xe6e0d8), STEEL = C(0xa09ea6, 'metal'), RED = C(0xb8382f, 'paint'), YELLOW = C(0xe0a030, 'paint'), WOOD = C(0x8a5a38, 'wood'), OAK = C(0x5d3a26, 'wood'), CONC = C(0xb5aea6, 'concrete'), CONC2 = C(0x8b868a, 'concrete'), BRICK = C(0x9a5240, 'brick'), GLASS = C(0x4a6f9e, 'glass'), GLOW = C(0xffd9a0, 'lamp'), TAR = C(0x5a565c, 'concrete');
@@ -63,21 +64,34 @@ const BUILD = { ...FORT,
 BUILD.sock = (b) => { b.post(0, 0, 6, 0, 0.12, 0.08, WHITE, 8); const O = C(0xe2662c, 'cloth'), n = 10; for (let i = 0; i < 5; i++) { const x0 = 0.12 + i * 0.6, x1 = x0 + 0.6, r0 = 0.40 - i * 0.05, r1 = r0 - 0.05, P = (k, x, r) => { const a = k / n * 6.2832; return [x, 5.7 - x * 0.08 + Math.sin(a) * r, Math.cos(a) * r]; }; for (let k = 0; k < n; k++) { b.quad(P(k, x0, r0), P(k, x1, r1), P(k + 1, x1, r1), P(k + 1, x0, r0), i % 2 ? WHITE : O); b.quad(P(k + 1, x0, r0), P(k + 1, x1, r1), P(k, x1, r1), P(k, x0, r0), i % 2 ? WHITE : O); } } };
 Object.assign(BUILD, centreBuild({ flat, parapet, around, base, door }));
 
+// Sorts parts by how wide they look: 0 walls and roofs, 1 doors, balconies and chimneys, 2 railings and fence posts
+const WIDE = [1.7, 0.42], SEEN = [5600, 850, 260];
+class Sorter {
+  constructor() { this.b = [new Builder(), new Builder(), new Builder()]; }
+  get at() { return this.b[0].at; }
+  #by(size) { return this.b[size >= WIDE[0] ? 0 : size >= WIDE[1] ? 1 : 2]; }
+  move(...a) { for (const b of this.b) b.move(...a); return this; }
+  box(x, y, z, w, h, d, ...o) { this.#by([w, h, d].sort((p, q) => q - p)[1] * 2).box(x, y, z, w, h, d, ...o); }
+  post(x, y0, y1, z, r0, r1, ...o) { const r = Math.max(r0, r1) * 2; this.#by(Math.max(Math.min(r, y1 - y0), r * 0.7)).post(x, y0, y1, z, r0, r1, ...o); }
+}
+for (const k of ['tri', 'quad', 'wall', 'loft', 'tube', 'pill', 'wheel', 'stack', 'rbox', 'wing', 'skin', 'plate']) Sorter.prototype[k] = function (...a) { this.b[0][k](...a); };
+
 export class Town {
   constructor(scene, world, shared) {
     this.sites = []; this.shared = shared; const P = world.places;
     // Group things by the place they belong to
     const by = new Map(); for (const t of P.things) by.has(t.site) ? by.get(t.site).push(t) : by.set(t.site, [t]);
-    const add = (x, z, fn, r) => { const b = new Builder(); fn(b); if (!b.p.length) return; const o = paintMesh(b.geometry(), shared); scene.add(o); this.sites.push({ o, x, z, r }); };
-    for (const [s, L] of by) add(s.x, s.z, (b) => { for (const t of L) { b.move(gap(t.x - s.x), t.y, gap(t.z - s.z), t.heading); BUILD[t.type](b, t); } }, 500);
+    const add = (x, z, fn) => { const s = new Sorter(); fn(s); s.b.forEach((b, i) => { if (!b.p.length) return; const o = paintMesh(b.geometry(), shared); o.layers.disable(1); o.layers.enable(STILL); scene.add(o); o.geometry.computeBoundingSphere(); this.sites.push({ o, x, z, far: SEEN[i], small: i, r: o.geometry.boundingSphere }); }); };
+    for (const [s, all] of by) { const G = new Map(); for (const t of all) { const k = `${Math.round(gap(t.x - s.x) / 110)},${Math.round(gap(t.z - s.z) / 110)}`; G.has(k) ? G.get(k).push(t) : G.set(k, [t]); } for (const L of G.values()) { const m = L[0]; add(m.x, m.z, (b) => { for (const t of L) { b.move(gap(t.x - m.x), t.y, gap(t.z - m.z), t.heading); BUILD[t.type](b, t); } }); } }
     // Bridges
     for (const { pts, half } of P.roads) for (let i = 0; i < pts.length;) { if (!pts[i].bridge) { i++; continue; } let j = i; while (j < pts.length && pts[j].bridge) j++; const S = pts.slice(i, j); i = j; if (S.length < 2) continue; const m = S[S.length >> 1], w = half + 0.8;
       add(m.x, m.z, (b) => { const E = S.map((p, k) => { const a = S[Math.max(0, k - 1)], c = S[Math.min(S.length - 1, k + 1)], L = Math.hypot(c.x - a.x, c.z - a.z); return { x: p.x - m.x, z: p.z - m.z, y: p.y + 0.12, nx: -(c.z - a.z) / L, nz: (c.x - a.x) / L }; }), Q = (e, s, dy) => [e.x + e.nx * s, e.y + dy, e.z + e.nz * s], ROADC = C(0x413c44, 'concrete'), RAIL = C(0xb4502c, 'paint');
         for (let k = 0; k < E.length - 1; k++) { const A = E[k], B = E[k + 1]; const strip = (s0, s1, dy, c) => b.quad(Q(A, s0, dy), Q(A, s1, dy), Q(B, s1, dy), Q(B, s0, dy), c); strip(-w, -w + 0.7, 0, CONC); strip(-w + 0.7, -0.16, 0, ROADC); strip(-0.16, 0.16, 0, YELLOW); strip(0.16, w - 0.7, 0, ROADC); strip(w - 0.7, w, 0, CONC);
           b.quad(Q(B, -w, -1.1), Q(B, w, -1.1), Q(A, w, -1.1), Q(A, -w, -1.1), CONC2); b.quad(Q(A, w, 0), Q(A, w, -1.1), Q(B, w, -1.1), Q(B, w, 0), CONC); b.quad(Q(B, -w, 0), Q(B, -w, -1.1), Q(A, -w, -1.1), Q(A, -w, 0), CONC);
-          for (const s of [-1, 1]) { const g = (o, y0, y1, flip) => (flip ? b.quad(Q(A, s * o, y0), Q(B, s * o, y0), Q(B, s * o, y1), Q(A, s * o, y1), RAIL) : b.quad(Q(B, s * o, y0), Q(A, s * o, y0), Q(A, s * o, y1), Q(B, s * o, y1), RAIL)); g(w - 0.05, 0.7, 1.0, s > 0); g(w - 0.12, 0.7, 1.0, s < 0); b.box(A.x + A.nx * s * (w - 0.1), A.y + 0.5, A.z + A.nz * s * (w - 0.1), 0.09, 0.5, 0.09, RAIL); if (k % 3 === 1) b.box(A.x + A.nx * s * w * 0.62, A.y - 9, A.z + A.nz * s * w * 0.62, 0.75, 8, 0.75, CONC2); } } }, 400); }
+          for (const s of [-1, 1]) { const g = (o, y0, y1, flip) => (flip ? b.quad(Q(A, s * o, y0), Q(B, s * o, y0), Q(B, s * o, y1), Q(A, s * o, y1), RAIL) : b.quad(Q(B, s * o, y0), Q(A, s * o, y0), Q(A, s * o, y1), Q(B, s * o, y1), RAIL)); g(w - 0.05, 0.7, 1.0, s > 0); g(w - 0.12, 0.7, 1.0, s < 0); b.box(A.x + A.nx * s * (w - 0.1), A.y + 0.5, A.z + A.nz * s * (w - 0.1), 0.09, 0.5, 0.09, RAIL); if (k % 3 === 1) b.box(A.x + A.nx * s * w * 0.62, A.y - 9, A.z + A.nz * s * w * 0.62, 0.75, 8, 0.75, CONC2); } } }); }
   }
-  update(camera) {
-    const c = camera.position; for (const s of this.sites) { const dx = gap(s.x - c.x), dz = gap(s.z - c.z), d = Math.hypot(dx, dz); s.o.visible = d < 5600; s.o.position.set(c.x + dx, 0, c.z + dz); }
+  // more: how far small parts are drawn, 1 = normal
+  update(camera, more = 1) {
+    const c = camera.position; for (const s of this.sites) { const dx = gap(s.x - c.x), dz = gap(s.z - c.z), q = s.r.center, d = Math.hypot(dx + q.x, c.y - q.y, dz + q.z) - s.r.radius; s.o.visible = d < s.far * (s.small ? more : 1); s.o.position.set(c.x + dx, 0, c.z + dz); }
   }
 }

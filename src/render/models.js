@@ -98,7 +98,7 @@ export class VehicleModel extends THREE.Group {
     if (v.kind === 'car' || v.kind === 'jeep') { this.body = m(carShape(v.kind, v.paint || 0)); const r = v.kind === 'jeep' ? 1.18 : 1; this.wheels = [[-0.8, -1.32], [0.8, -1.32], [-0.8, 1.3], [0.8, 1.3]].map(([x, z]) => { const o = m(wheel()); o.position.set(x, 0.36 * r, z); o.scale.setScalar(r); return o; }); this.spin = 0; }
     else if (v.kind === 'boat') this.body = m(boatShape()); else if (v.kind === 'ship') this.body = m(shipShape());
     else { this.body = m(miniShape()); this.prop = m(once('prop', (b) => { for (const s of [-1, 1]) { b.pill([s * 0.1, 0, 0], [s * 1.12, 0, 0], 0.05, 0.03, DARK, 8); b.pill([s * 1.0, 0, 0], [s * 1.15, 0, 0], 0.036, 0.032, YELLOW, 8); } b.stack([[-0.12, 0.05, 0.1], [0, 0.13, 0.16], [0.12, 0.05, 0.1]], RED, 12, 0, -0.08); })); this.prop.position.set(0, 0.1, -3.22); this.disc = blurDisc(shared, 1.2, 2, 9); this.disc.position.z = -3.26; this.disc.position.y = 0.1; this.add(this.disc); }
-    this.traverse((o) => { o.frustumCulled = false; });
+    this.traverse((o) => { o.frustumCulled = !!o.geometry?.attributes.mat; }); /* solid parts are skipped when they are out of sight */
   }
   pose(v, dt) {
     if (this.wheels) { this.spin -= v.speed * dt / 0.38; this.wheels.forEach((w, i) => { w.rotation.set(0, i < 2 ? -v.steer * 0.45 : 0, 0); w.rotateX(this.spin); }); this.body.rotation.x = -(v.gas || 0) * 0.02 * Math.min(1, Math.abs(v.speed) / 4); this.body.rotation.z = (v.steer || 0) * 0.05 * Math.min(1, Math.abs(v.speed) / 15); }
