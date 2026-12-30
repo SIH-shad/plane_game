@@ -189,12 +189,18 @@ export function materials(shared) {
         #endif
         float s=dot(n,LIGHT)>-.1?shadowAt(w,n):1.; s*=sunk; vec3 c=a*lightOn(n,s)+shine(n,V,rough,f0,s)+emis;
         c+=a*vec3(.95,.50,.24)*pow(1.-max(dot(n,-V),0.),5.)*max(dot(V,SUN),0.)*.4;   // the low sun shines round the edges
+        if(uDeep>.5) c+=a*vec3(1.,.95,.7)*ripple(w.xz)*max(n.y,0.)*exp(w.y*.045)*.9;
         gl_FragColor=vec4(fog(c,V,d),1.); }` });
   mats = {
     skin: skin(false), plain: skin(true),
     // Lamp light for rooms underground: no sun, no haze
     room: new THREE.ShaderMaterial({ uniforms: shared, vertexShader: vert, fragmentShader: COMMON + vary + surface + /* glsl */`
       void main(){ vec3 n=normalize(vN),V=normalize(vV); float d=length(vV); if(vM>1.5&&vM<2.5){ gl_FragColor=vec4(vC*1.8,1.); return; } vec3 a=surface(n,d*uPx); vec3 l=vec3(.42,.40,.44)+vec3(.72,.64,.52)*(n.y*.42+.58); l*=.80+.30*smoothstep(0.,3.,vO.y); { vec2 g=abs(fract((vV+cameraPosition).xz/vec2(7.,6.))-.5); l*=.90+.22*smoothstep(.5,.1,length(g)); } l+=vec3(.10,.07,.04)*n.x; vec3 R=reflect(V,n); float sp=pow(max(R.y,0.),mix(60.,6.,rough)); vec3 c=a*l+emis+vec3(1.,.9,.7)*sp*(f0*.9+.05)*(1.-rough*.6); gl_FragColor=vec4(c*exp(-d*.012),1.); }` }),
+    // Inside the submarine: a row of lamps along the ceiling, red ones when it is time to be careful
+    cabin: new THREE.ShaderMaterial({ uniforms: shared, vertexShader: vert, fragmentShader: COMMON + vary + surface + /* glsl */`
+      uniform float uRed; void main(){ vec3 n=normalize(vN),V=normalize(vV); float d=length(vV); vec3 lampc=mix(vec3(1.,.93,.80),vec3(1.,.13,.07),uRed); if(vM>1.5&&vM<2.5){ gl_FragColor=vec4(mix(vC*1.7,vC.r*vec3(1.6,.30,.18),uRed*step(.95,vC.r)*step(.5,vC.g)),1.); return; } vec3 a=surface(n,d*uPx); if(vM>2.5&&vM<3.5) a=vC*(.93+.10*tn(vec2(dot(vO,vec3(.03,1.9,.03)),dot(vO,vec3(.05,.02,.05)))).a); /* brushed, clean steel */ vec3 ln=normalize(vL);
+        float top=vO.y>-.02?2.75:-.1; float z=mod(vO.z,2.6)-1.3; vec3 to=vec3(-vO.x,top-vO.y,-z); float dl=length(to); to/=dl; float near=max(dot(ln,to),0.)/(1.+dl*dl*.30); vec3 l=vec3(.40,.41,.43)*(ln.y*.22+.86)*mix(1.,.35,uRed)+lampc*(near*2.1+.52*(ln.y*.35+.65)); l*=mix(1.,.62,uRed); l*=mix(1.06,.80,smoothstep(.0,.9,abs(vO.x)/4.4-.25)); float ft=vO.y>-.02?vO.y-.2:vO.y+2.7; l*=.62+.38*smoothstep(0.,.5,ft);
+        vec3 R=reflect(V,n); float sp=pow(max(R.y,0.),mix(50.,5.,rough)); vec3 c=a*l+lampc*sp*(f0*.75+.03)*(1.-rough*.6); gl_FragColor=vec4(c*exp(-d*.010),1.); }` }),
     // Sunlight without air: hard and white on one side, blue light from the Earth below on the other
     space: new THREE.ShaderMaterial({ uniforms: { ...shared, ...spaceLight }, vertexShader: vert, fragmentShader: COMMON + vary + surface + /* glsl */`
       uniform vec3 uSunD; uniform float uDay,uEarthGlow; void main(){ vec3 n=normalize(vN),V=normalize(vV); float d=length(vV); if(vM>1.5&&vM<2.5){ gl_FragColor=vec4(vC*1.9,1.); return; } vec3 a=surface(n,d*uPx); float s=max(dot(n,uSunD),0.)*uDay; vec3 l=vec3(.075,.085,.12)*(1.6-.9*uDay)+vec3(.16,.17,.21)*(1.-uDay)*max(dot(n,-V),0.)+vec3(1.72,1.62,1.46)*s+vec3(.20,.34,.55)*uEarthGlow*pow(max(-n.y*.5+.5,0.),1.4); vec3 R=reflect(V,n); float sp=pow(max(dot(R,uSunD),0.),mix(300.,8.,sqrt(rough)))*mix(3.,.15,sqrt(rough))*uDay; float fr=f0+(max(1.-rough,f0)-f0)*pow(1.-max(dot(n,-V),0.),5.); vec3 E=mix(vec3(.01,.012,.02),vec3(.25,.42,.68)*uEarthGlow,smoothstep(.05,-.25,R.y)); gl_FragColor=vec4(a*l+E*fr*(1.-rough*.6)+vec3(1.2,1.1,1.)*sp*(.3+f0*2.),1.); }` }),

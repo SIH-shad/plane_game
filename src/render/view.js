@@ -10,6 +10,9 @@ import { COLORS } from '../config.js';
 import { HeliModel, BomberModel, Bunker, Front, Load, Scars, setGround } from './war.js';
 import { Ribbons, Trail, Puffs } from './effects.js';
 import { Post, LEVELS, noiseTexture } from './post.js';
+import { SubModel, SubRooms } from './sub.js';
+import { Deep } from './deep.js';
+import { HULL, FLOOR, STATIONS, blocked } from '../sim/boat.js';
 import { SUN } from '../sim/world.js';
 import { SpaceView, HIGH } from './space.js';
 import { len } from '../sim/orbit.js';
@@ -19,8 +22,9 @@ const ease = (r, dt) => 1 - Math.exp(-r * dt), clamp = THREE.MathUtils.clamp;
 const Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _t = new THREE.Vector3();
 // How each thing is filmed: camera distance, height it looks at, first-person eye, height from above
-const SHOT = { foot: { far: 5, up: 1.55, eye: [0, 1.68, -0.12], top: 42 }, car: { far: 8.5, up: 1.7, eye: [0, 1.3, -0.95], top: 85 }, jeep: { far: 8.5, up: 1.9, eye: [-0.3, 1.5, -0.66], top: 85 }, boat: { far: 13, up: 2.0, eye: [0, 1.95, 0.6], top: 110 }, ship: { far: 98, up: 15, eye: [0, 12.2, 5.2], top: 230 } };
+const SHOT = { foot: { far: 5, up: 1.55, eye: [0, 1.68, -0.12], top: 42 }, car: { far: 8.5, up: 1.7, eye: [0, 1.3, -0.95], top: 85 }, jeep: { far: 8.5, up: 1.9, eye: [-0.3, 1.5, -0.66], top: 85 }, boat: { far: 13, up: 2.0, eye: [0, 1.95, 0.6], top: 110 }, ship: { far: 98, up: 15, eye: [0, 12.2, 5.2], top: 230 }, sub: { far: 90, up: 8, eye: [0, 12, -14], top: 230 } };
 
+const SPEC_TANK = 359;
 export class View {
   constructor(canvas, world) {
     this.world = world;
@@ -28,7 +32,7 @@ export class View {
     this.gl.outputColorSpace = THREE.LinearSRGBColorSpace; // the shaders already write screen colours
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.6, 12000);
-    this.shared = { uTime: { value: 0 }, uPx: { value: 0.004 }, uCut: { value: 0.5 }, uShadowOn: { value: 1 }, uNoise: { value: noiseTexture() }, uShadow: { value: null }, uSM: { value: new THREE.Matrix4() } }; this.post = new Post(this.gl, this.shared); this.sun = new THREE.Vector3();
+    this.shared = { uTime: { value: 0 }, uPx: { value: 0.004 }, uCut: { value: 0.5 }, uShadowOn: { value: 1 }, uDeep: { value: 0 }, uRed: { value: 0 }, uNoise: { value: noiseTexture() }, uShadow: { value: null }, uSM: { value: new THREE.Matrix4() } }; this.post = new Post(this.gl, this.shared); this.sun = new THREE.Vector3();
     this.outside = new THREE.Group(); this.scene.add(this.outside); this.land = new Landscape(this.outside, world, this.shared);
     this.town = new Town(this.outside, world, this.shared); this.front = new Front(this.scene, this.shared); this.scars = new Scars(this.outside, this.shared, world); setGround((x, z) => world.surface(x, z)); this.follow = null; this.under = null; this.gaze = null; this.gazeTurn = { x: 0, y: 0 }; this.held = false;
     this.cosmos = new SpaceView(this.shared); this.watch = null; /* the rocket or satellite you are watching */ this.globe = false; /* the whole Earth, for the control room */ this.home = false; /* watch the booster instead of the rocket */ this.atPad = false; this.shift = [0, 0]; this.dist = 34; this.rumble = { loud: 0, shake: 0 };
@@ -40,12 +44,13 @@ export class View {
   }
 
   setJacket(i) { this.scene.remove(this.person); this.person.dispose(); this.person = new PersonModel(this.shared, COLORS[i]); this.scene.add(this.person); }
-  setChart(chart) { this.bunker = new Bunker(this.scene, this.shared, chart); }
+  setChart(chart) { this.bunker = new Bunker(this.scene, this.shared, chart); this.rooms = new SubRooms(this.scene, this.shared, chart); this.deep = new Deep(this.scene, this.shared); this.scope = false; /* looking through the periscope */ this.zoom = 1; }
   // Height of whatever is below you: the ground, or the floor of the room you are in
   #ground(x, z) { return this.under ? this.under.floor : this.world.ground(x, z); }
   // w, h: the size everything on top is laid out in. rw, rh: how many real pixels the 3D picture gets.
   resize(w, h, rw = w, rh = h, level = LEVELS[0]) { this.w = w; this.h = h; this.rw = rw; this.rh = rh; this.gl.setSize(rw, rh, false); this.camera.aspect = w / h; this.post.resize(rw, rh, level); }
   setMode(m) { this.mode = m; this.fresh = true; }
+  paint = () => {}; // draws the screens on the submarine's desks
 
   #jet(p) {
     let j = this.jets.get(p.id);
@@ -55,7 +60,7 @@ export class View {
   #ride(v) {
     let j = this.rides.get(v.id);
     if (!j) {
-      const jet = v.kind === 'jet', heli = v.kind === 'heli', sea = v.spec.sea; j = { model: v.kind === 'bomber' ? new BomberModel(this.shared) : heli ? new HeliModel(this.shared) : jet ? new JetModel('you', this.shared) : new VehicleModel(v, this.shared), pos: new THREE.Vector3(), quat: new THREE.Quaternion(), smoke: 0, puff: 0, trails: [], blob: v.spec.land || v.spec.plane ? new Blob(this.shared) : null };
+      if (v.kind === 'sub') { j = { model: new SubModel(this.shared), pos: new THREE.Vector3(), quat: new THREE.Quaternion(), smoke: 0, puff: 0, trails: [new Trail(9, { c: [0.98, 0.95, 0.94], w: 1.4, grow: 0.5, gap: 0.16, flat: true }), new Trail(9, { c: [0.98, 0.95, 0.94], w: 1.4, grow: 0.5, gap: 0.16, flat: true })], blob: null }; this.rides.set(v.id, j); this.scene.add(j.model); return j; } const jet = v.kind === 'jet', heli = v.kind === 'heli', sea = v.spec.sea; j = { model: v.kind === 'bomber' ? new BomberModel(this.shared) : heli ? new HeliModel(this.shared) : jet ? new JetModel('you', this.shared) : new VehicleModel(v, this.shared), pos: new THREE.Vector3(), quat: new THREE.Quaternion(), smoke: 0, puff: 0, trails: [], blob: v.spec.land || v.spec.plane ? new Blob(this.shared) : null };
       if (heli) j.trails = []; else if (v.spec.plane) j.trails = [new Trail(), new Trail()]; else if (sea) j.trails = [0, 1].map(() => new Trail(v.kind === 'ship' ? 14 : 3.6, { c: [0.90, 0.96, 0.96], w: v.kind === 'ship' ? 0.9 : 0.22, grow: v.kind === 'ship' ? 0.7 : 0.75, gap: v.kind === 'ship' ? 0.4 : 0.09, flat: true })); else j.trails = [0, 1].map(() => new Trail(7, { c: [0.22, 0.18, 0.28], w: 0.13, gap: 0.05, flat: true }));
       this.rides.set(v.id, j); this.scene.add(j.model); if (j.blob) this.scene.add(j.blob);
     }
@@ -64,6 +69,8 @@ export class View {
 
   events(list) {
     for (const e of list) {
+      if (e.type === 'impact' && e.deep) { this.deep.burst(e.pos, 1.4); const d = this.camera.position.distanceTo(e.pos); this.shake = Math.max(this.shake, 1.3 * Math.max(0, 1 - d / 700)); continue; }
+      if (e.type === 'torpedo') { this.deep.bubble(e.pos, 1, 0.4, 90, 4); continue; } if (e.type === 'aboard' || e.type === 'ashore') { this.fresh = true; continue; }
       if (e.type === 'kill') {
         this.puffs.explode(e.pos, 1.7, e.vel); if (e.how === 'splash') this.puffs.splash(e.pos, 5);
         if (!e.pilot.bot) this.shake = 1.4; else { const d = this.camera.position.distanceTo(e.pos); this.shake = Math.max(this.shake, 0.6 * Math.max(0, 1 - d / 900)); }
@@ -89,21 +96,21 @@ export class View {
     const q = this.watch && game.space.find(this.watch); if (this.watch && !q) this.watch = null; const side = q && (this.home || q.u === 'trial') ? game.space.lookBooster(q) : null; this.seenNow = side || (q ? game.space.look(q) : null); if (this.globe || (q && this.seenNow && !this.seenNow.wait && this.seenNow.h > HIGH)) return this.#space(game, q, this.seenNow, dt, eye);
     const me = game.player, k = game.blend ?? 1, seen = new Set(), ride = game.ride, inside = this.mode === 'cockpit';
     // ---- everything is drawn between the last two physics steps, so motion is perfectly smooth ----
-    const body = game.body; this.at.lerpVectors(body.prevPos, body.pos, k); if (ride) this.atQ.slerpQuaternions(ride.prevQuat, ride.quat, k);
+    const body = game.body; this.at.lerpVectors(body.prevPos, body.pos, k); const boat = game.boat; if (!boat || !me.alive || this.follow || this.watch) this.scope = false; this.indoors = boat && me.alive && !this.scope && !this.lookOut && !this.follow && !this.watch && !this.atPad && (!ride || inside) ? boat : null; if (boat) this.#feet(game, boat, k); if (ride) this.atQ.slerpQuaternions(ride.prevQuat, ride.quat, k);
     for (const p of game.pilots) { if (!p.bot) continue; const j = this.#jet(p), f = p.flight; seen.add(p.id); j.pos.lerpVectors(f.prevPos, f.pos, k); j.quat.slerpQuaternions(f.prevQuat, f.quat, k); j.model.visible = p.alive; }
     for (const [id, j] of this.jets) if (!seen.has(id)) { this.scene.remove(j.model); this.jets.delete(id); }
-    if (this.follow && (!me.alive || this.follow.gone > 3.6)) this.follow = null; this.under = !this.follow && !ride ? game.war.cave(this.at) : null; this.outside.visible = !this.under;
-    this.#camera(game, dt, back);
+    if (this.follow && (!me.alive || this.follow.gone > 3.6)) this.follow = null; this.under = !this.follow && !ride && !game.cabin ? game.war.cave(this.at) : null; this.outside.visible = !this.under && !this.indoors;
+    this.#camera(game, dt, back); const deep = !this.under && !this.indoors && this.camera.position.y < 0;
     const cam = this.camera.position, px = this.shared.uPx.value;
 
     this.ribbons.begin(this.camera, px);
     for (const p of game.pilots) if (p.bot) this.#plane(this.jets.get(p.id), p.flight, p.alive, p.hp, false, dt);
     seen.clear();
     for (const v of game.vehicles) {
-      const d = Math.hypot(v.pos.x - cam.x, v.pos.z - cam.z), mine = v === ride; if (!v.alive || (!mine && d > (v.kind === 'ship' ? 5500 : v.by ? 6000 : 1600))) continue;
+      const d = Math.hypot(v.pos.x - cam.x, v.pos.z - cam.z), mine = v === ride; if (!v.alive || (!mine && d > (v.kind === 'ship' ? 5500 : v.kind === 'sub' ? (deep ? 700 : v.pos.y < -9 && !v.S.scope ? 0 : 3000) : v.by ? 6000 : 1600))) continue;
       const j = this.#ride(v); seen.add(v.id); j.pos.lerpVectors(v.prevPos, v.pos, k); j.quat.slerpQuaternions(v.prevQuat, v.quat, k);
       if (v.spec.plane) { this.#plane(j, v.flight, true, mine ? me.hp : v.hp, mine, dt); if (v.kind === 'mini' || v.kind === 'heli') j.model.pose(v, dt); else if (v.kind === 'bomber') j.model.pose(v, dt, mine ? game.war.bay > 0 && !v.flight.landed : !!(v.by?.flags & 16384)); }
-      else { j.model.position.copy(j.pos); j.model.quaternion.copy(j.quat); j.model.visible = !(mine && inside && v.kind === 'ship'); j.model.pose(v, dt); this.#tracks(j, v, dt); }
+      else { j.model.position.copy(j.pos); j.model.quaternion.copy(j.quat); j.model.visible = !(mine && inside && v.kind === 'ship') && !(this.indoors === v); j.model.pose(v, dt); v.spec.sub ? this.#wash(j, v, dt, deep) : this.#tracks(j, v, dt); }
       if (j.blob) this.#shade(j.blob, j.pos, v.heading, v.spec.plane ? { jet: [9, 16], mini: [8, 7], heli: [8, 11], bomber: [24, 15] }[v.kind] : [2.3, 4.9], v.kind === 'heli' ? false : v.spec.plane ? !v.flight.landed : v.air, v.kind === 'heli' ? 60 : 3.2);
     }
     for (const [id, j] of this.rides) if (!seen.has(id)) { this.scene.remove(j.model); if (j.blob) this.scene.remove(j.blob); this.rides.delete(id); }
@@ -123,8 +130,8 @@ export class View {
       this.puffs.add(1, _v, null, 0.9, 0, 0.05);
     }
     this.ribbons.end(); this.puffs.update(dt);
-    const high = Math.max(0, cam.y - this.world.surface(cam.x, cam.z)), reach = clamp(48 + high * 1.5, 64, 620); if (!this.under) { this.land.update(this.camera, high, reach * 1.5); this.town.update(this.camera, this.post.level.far); } this.scars.update(dt); this.bunker?.update(game.war, this.under, cam);
-    this.#picture(reach);
+    const high = Math.max(0, cam.y - this.world.surface(cam.x, cam.z)), reach = clamp(48 + high * 1.5, 64, 620); if (!this.under && !this.indoors) { this.land.update(this.camera, high, reach * 1.5, deep); this.town.update(this.camera, this.post.level.far); } this.scars.update(dt); this.bunker?.update(game.war, this.under, cam);
+    this.deep.update(game, cam, dt, deep, !!this.indoors); this.rooms.update(game, this.indoors, this.feet, k, dt, this.paint); this.#picture(reach, deep || !!this.indoors);
   }
 
   // High above the island world: the real Earth, and what flies round it
@@ -135,10 +142,10 @@ export class View {
   }
 
   // Shadows first, then the scene, then glow and sun rays on top
-  #picture(reach) {
-    const c = this.camera, P = this.post, gl = this.gl, S = this.sun; this.shared.uShadowOn.value = this.under ? 0 : 1;
-    if (!this.under) { c.getWorldDirection(_v); _v.y = 0; if (_v.lengthSq() > 1e-4) _v.normalize(); else _v.set(0, 0, 0); _w.copy(c.position).addScaledVector(_v, reach * 0.62); _w.y = this.world.surface(_w.x, _w.z) * 0.6 + Math.min(this.at.y, c.position.y) * 0.4; P.shadows(this.scene, _w, reach, this.land.leafy, c.position); }
-    _v.set(...SUN); const front = c.getWorldDirection(_w).dot(_v); _v.multiplyScalar(1000).add(c.position).project(c); S.set(_v.x * 0.5 + 0.5, _v.y * 0.5 + 0.5, 0); const off = Math.max(0, Math.abs(_v.x) - 1, Math.abs(_v.y) - 1); S.z = this.under || front < 0.05 ? 0 : clamp(1 - off * 1.6, 0, 1) * clamp((front - 0.05) * 4, 0, 1);
+  #picture(reach, dim) {
+    const c = this.camera, P = this.post, gl = this.gl, S = this.sun; this.shared.uShadowOn.value = this.under || dim ? 0 : 1;
+    if (!this.under && !dim) { c.getWorldDirection(_v); _v.y = 0; if (_v.lengthSq() > 1e-4) _v.normalize(); else _v.set(0, 0, 0); _w.copy(c.position).addScaledVector(_v, reach * 0.62); _w.y = this.world.surface(_w.x, _w.z) * 0.6 + Math.min(this.at.y, c.position.y) * 0.4; P.shadows(this.scene, _w, reach, this.land.leafy, c.position); }
+    _v.set(...SUN); const front = c.getWorldDirection(_w).dot(_v); _v.multiplyScalar(1000).add(c.position).project(c); S.set(_v.x * 0.5 + 0.5, _v.y * 0.5 + 0.5, 0); const off = Math.max(0, Math.abs(_v.x) - 1, Math.abs(_v.y) - 1); S.z = this.under || dim || front < 0.05 ? 0 : clamp(1 - off * 1.6, 0, 1) * clamp((front - 0.05) * 4, 0, 1);
     gl.setRenderTarget(P.main); gl.render(this.scene, c); P.finish(S);
   }
 
@@ -156,6 +163,16 @@ export class View {
     const pull = Math.min(1, 0.28 + Math.abs(f.g - 1) * 0.12 + f.boost * 0.4) * (jet ? 1 : 0.5);
     for (let i = 0; i < j.trails.length; i++) { _v.set((i ? 1 : -1) * (f.spec.bomber ? 15.4 : jet ? 6.9 : 5.4), f.spec.bomber || jet ? -0.02 : 1.15, f.spec.bomber ? 7.4 : jet ? 4 : 0).applyQuaternion(j.quat).add(j.pos); if (!alive) continue; j.trails[i].update(dt, _v, pull); if (out) j.trails[i].draw(this.ribbons, _v); }
     if (alive && hp < 45) { j.smoke += dt; if (j.smoke > 0.04) { j.smoke = 0; this.puffs.add(0, _v.set(0, 0, 7).applyQuaternion(j.quat).add(j.pos), _w.copy(f.vel).multiplyScalar(0.3), 1.4, 5, 1.6, 0.8); if (hp < 22) this.puffs.add(1, _v, _w, 1.3, 1, 0.3); } }
+  }
+
+  // Where your feet are in the boat, so that rooms, people and camera all agree
+  #feet(game, v, k) { const i = game.in || STATIONS[0], f = this.feet ||= new THREE.Vector3(), o = this.hull0 ||= new THREE.Vector3(), l = this.loc ||= { x: 0, y: 0, z: 0 }, m = (a, b) => (a === undefined ? b : a + (b - a) * k); l.x = m(i.px, i.x); l.y = game.in ? m(i.py, i.y) : FLOOR[0]; l.z = m(i.pz, i.z); o.lerpVectors(v.prevPos, v.pos, k); const s = Math.sin(v.heading), c = Math.cos(v.heading); f.set(o.x + c * l.x - s * l.z, o.y + l.y, o.z + s * l.x + c * l.z); }
+  // Foam round a submarine at the surface, bubbles below it
+  #wash(j, v, dt, deep) {
+    const s = Math.sin(v.heading), c = Math.cos(v.heading), sp = Math.abs(v.speed), up = v.pos.y > -5.5, spot = (a, b, y) => _t.set(j.pos.x + s * a + c * b, y, j.pos.z - c * a + s * b); j.puff += dt; const show = !this.indoors;
+    for (let i = 0; i < 2; i++) { spot(up ? -30 : 13.4, (i ? 1 : -1) * (up ? 3.4 : 0.2), 0.09); j.trails[i].update(dt, _t, up ? clamp(sp / 6, 0, 0.9) : !deep && v.S.scope > 0.6 && v.keel < 21.5 ? clamp(sp / 5, 0, 0.7) : 0); if (!deep && show) j.trails[i].draw(this.ribbons, _t.clone()); }
+    if (up && sp > 2 && j.puff > 0.05 && !deep && show) { j.puff = 0; for (const q of [-1, 1]) this.puffs.add(3, spot(41 - Math.random() * 4, q * 2.6, 0.2), _w.set(c * q * 4 + v.vel.x * 0.3, 2 + sp * 0.35, s * q * 4 + v.vel.z * 0.3), 0.6, 2, 0.6); }
+    if (!deep || !show) return; const B = this.deep, S = v.S, n = (rate) => { const x = rate * dt; return Math.floor(x) + (Math.random() < x % 1 ? 1 : 0); }; if (S.vent && v.water(0) < SPEC_TANK) for (const z of [30, -30]) B.bubble(spot(z, 0, j.pos.y + 5.2), 2, 0.35, n(26), 3.4); if (S.blow || S.emer) for (const z of [28, -28]) for (const q of [-1, 1]) B.bubble(spot(z, q * 3.4, j.pos.y - 3.8), 1.6, 0.4, n(S.emer ? 50 : 18), 2.4); if (sp > 5 + v.keel * 0.035) B.bubble(spot(-49, 0, j.pos.y), 0.4, 0.16, n(sp * 9), 3.6);
   }
 
   // Dust and skid marks behind cars, wakes and spray behind boats
@@ -184,25 +201,26 @@ export class View {
     const cam = this.camera.position; for (const [id, f] of this.friends) if (!game.others.has(id)) { this.scene.remove(f.m, f.blob); f.m.dispose(); this.friends.delete(id); }
     for (const o of game.others.values()) {
       let f = this.friends.get(o.id); if (!f) { f = { m: new PersonModel(this.shared, COLORS[o.color] || COLORS[0]), blob: new Blob(this.shared) }; this.friends.set(o.id, f); this.scene.add(f.m, f.blob); }
-      f.blob.visible = false; f.m.visible = false; if (!o.seen || (!o.ride && !o.track.length) || o.at.distanceToSquared(cam) > 700 * 700) continue;
+      f.blob.visible = false; f.m.visible = false; const in_ = o.on?.spec.sub && (o.flags & 32768) ? o.on : null; if (in_ !== (this.indoors && !o.ride ? this.indoors : null) && !(o.ride?.spec.sub && this.indoors === o.ride)) { if (in_ || this.indoors) continue; } if (o.ride?.spec.sub) { if (this.indoors !== o.ride) continue; const h = STATIONS[0], v = o.ride, S = Math.sin(v.heading), C = Math.cos(v.heading); f.m.visible = true; f.m.scale.setScalar(1); f.m.position.set(this.hull0.x + C * h.x - S * (h.z - 0.1), this.hull0.y + 0.08, this.hull0.z + S * h.x + C * (h.z - 0.1)); f.m.quaternion.setFromAxisAngle(Y, -v.heading); f.m.pose(o, dt, true); continue; } if (!o.seen || (!o.ride && !o.track.length) || o.at.distanceToSquared(cam) > 700 * 700) continue;
       if (o.ride) { const j = this.rides.get(o.ride.id); if (j && !(o.ride === game.ride && this.mode === 'cockpit' && o.seat < 2)) this.#seat(f.m, o, o.ride, j.pos, j.quat, o.seat, dt); continue; }
-      f.m.visible = true; f.m.scale.setScalar(1); f.m.position.copy(o.at); f.m.quaternion.setFromAxisAngle(Y, -o.heading); f.m.pose(o, dt); this.#carry(f.m, o.carry || 0); if (!o.on) this.#shade(f.blob, o.at, 0, [0.85, 0.85], o.state === 'chute' || o.state === 'swim');
+      f.m.visible = true; f.m.scale.setScalar(1); f.m.position.copy(o.at); if (in_) f.m.position.sub(in_.pos).add(this.hull0); f.m.quaternion.setFromAxisAngle(Y, -o.heading); f.m.pose(o, dt); this.#carry(f.m, o.carry || 0); if (!o.on) this.#shade(f.blob, o.at, 0, [0.85, 0.85], o.state === 'chute' || o.state === 'swim');
       if (o.state === 'swim' && o.speed > 1 && Math.random() < dt * 8) this.puffs.add(3, _v.copy(o.at).setY(0.1), _w.set(0, 1.6, 0), 0.09, 0.3, 0.45);
     }
   }
 
   #you(game, dt, inside) {
     const p = game.person, r = game.ride, m = this.person, me = game.player;
-    m.visible = me.alive && !inside; this.blob.visible = false; if (!m.visible) return; if (r) return this.#seat(m, p, r, this.at, this.atQ, game.seat, dt);
+    m.visible = me.alive && !inside && !this.scope && !r?.spec.sub && !(game.cabin && !this.indoors); this.blob.visible = false; if (!m.visible) return; if (game.cabin && !r) { m.scale.setScalar(1); m.position.copy(this.feet); m.quaternion.setFromAxisAngle(Y, -p.heading); m.pose(p, dt); return; } if (r) return this.#seat(m, p, r, this.at, this.atQ, game.seat, dt);
     m.scale.setScalar(1); m.position.copy(this.at); m.quaternion.setFromAxisAngle(Y, -p.heading); m.pose(p, dt); this.#carry(m, p.carry || 0); this.#shade(this.blob, this.at, 0, [0.85, 0.85], p.state === 'chute' || p.state === 'swim');
     this.step = (this.step || 0) + dt; if (p.state === 'swim' && p.speed > 1 && this.step > 0.12) { this.step = 0; this.puffs.add(3, _v.copy(this.at).setY(0.1), _w.set((Math.random() - 0.5) * 1.5, 1.6, (Math.random() - 0.5) * 1.5), 0.09, 0.3, 0.45); } if (p.state === 'run' && this.step > 0.2) { this.step = 0; this.puffs.add(0, _v.copy(this.at).setY(this.at.y + 0.08), _w.set(0, 0.5, 0), 0.1, 0.5, 0.5, 0.2); }
   }
 
   #camera(game, dt, back) {
-    const cam = this.camera, me = game.player, ride = game.ride, f = game.flying ? ride.flight : null, body = game.body;
+    const boat = game.boat, cam = this.camera, me = game.player, ride = game.ride, f = game.flying ? ride.flight : null, body = game.body;
     if (!(this.mode === 'top' && f?.spec.bomber && !f.landed)) this.sighting = false; this.shake = Math.max(0, this.shake - dt * 1.8); let wantFov = 62, nearBy = false;
     if (this.watch || this.atPad) { // standing back from the launch pad, or beside a rocket on its way up
       const s = this.watch && this.seenNow, pad = game.centre.pad, up = s && !s.wait, p = up ? (s.booster ? this.cosmos.spot(game, s, this.at) : this.cosmos.place(game, s, this.at)) : { x: this.at.x + gap(pad.x - this.at.x), y: pad.y, z: this.at.z + gap(pad.z - this.at.z) }, tall = s?.booster ? 0 : this.cosmos.models.get(up || s ? this.watch : 'pad')?.long || 50, far = (s?.booster ? 62 + Math.min(40, Math.max(0, s.x[2]) * 0.1) : tall * (up && s.h > 400 ? 1.5 : 1.9) + 12) * (cam.aspect < 1 ? 1.45 : 1); wantFov = 48; _q.setFromAxisAngle(Y, -this.eye.yaw).multiply(_q2.setFromAxisAngle(X, Math.min(this.eye.pitch, 0.5))); _t.set(p.x, p.y + tall * (up && s.h > 60 ? 0.35 : 0.47), p.z); _w.set(0, 0, 1).applyQuaternion(_q); cam.position.copy(_t).addScaledVector(_w, far); cam.position.y = Math.max(cam.position.y, this.world.surface(cam.position.x, cam.position.z) + 2.2); cam.up.copy(Y); cam.lookAt(_t); this.fresh = true; this.fov = wantFov;
+    } else if (this.scope || this.indoors || (boat && (this.lookOut || (ride && this.mode !== 'top')) && me.alive)) { const o = this.#boatCamera(game, dt); wantFov = o; nearBy = true; if (this.scope) this.fov = o;
     } else if (this.follow) { // ride along behind a flying missile, then look at where it came down
       const s = this.follow, p = s.pos, v = s.vel, L = Math.hypot(v.x, v.y, v.z) || 1; nearBy = false; wantFov = 60; if (s.done) s.gone = (s.gone || 0) + dt;
       if (s.done) { const a = s.gone * 0.25 + Math.atan2(-v.x, -v.z); _v.set(p.x + Math.sin(a) * 190, p.y + 75, p.z + Math.cos(a) * 190); } else if (s.t < 1.6) _v.set(s.from.x - 11, s.from.y + 3, s.from.z + 15); else { const H = Math.hypot(v.x, v.z) || 1; _v.set(p.x - v.x / L * 30 - v.z / H * 15, p.y - v.y / L * 30 + 9, p.z - v.z / L * 30 + v.x / H * 15); }
@@ -257,8 +275,21 @@ export class View {
     if (rumble > 0.001) { const t = this.shared.uTime.value; cam.quaternion.multiply(_q.setFromAxisAngle(X, Math.sin(t * 47) * 0.02 * rumble)).multiply(_q.setFromAxisAngle(Z, Math.sin(t * 39 + 1) * 0.026 * rumble)); }
     this.fov += (wantFov - this.fov) * ease(3.5, dt); if (cam.far !== 12000) cam.far = 12000;
     // Narrow phone screens need a wider lens.
-    cam.fov = cam.aspect < 1.3 ? Math.min(85, this.fov * 1.2) : this.fov; cam.near = nearBy ? 0.18 : this.watch || this.atPad ? 4 : 0.6; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    cam.fov = cam.aspect < 1.3 ? Math.min(85, this.fov * 1.2) : this.fov; cam.near = this.indoors ? 0.06 : nearBy ? 0.18 : this.watch || this.atPad ? 4 : 0.6; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     this.shared.uPx.value = 2 * Math.tan(cam.fov * Math.PI / 360) / this.rh;
+  }
+
+  // In the submarine: your own eyes in its rooms, the periscope, or swimming along outside
+  #boatCamera(game, dt) {
+    const cam = this.camera, v = game.boat, e = this.eye, F = this.feet, L = this.loc, s = Math.sin(v.heading), c = Math.cos(v.heading); _q.setFromAxisAngle(Y, -e.yaw).multiply(_q2.setFromAxisAngle(X, e.pitch)); cam.up.copy(Y);
+    if (this.scope) { const z = HULL.sail.z + 0.6, y = v.pos.y + 11 + v.S.scope * 5.6, up = Math.max(y + 0.4, Math.min(y, 0) + 0.4), roll = v.keel < 12 ? 0.25 : 1; cam.position.set(this.hull0.x - s * z, up, this.hull0.z + c * z); cam.quaternion.copy(_q).multiply(_q2.setFromAxisAngle(Z, -v.roll * 0.5 * roll)); return this.zoom > 1 ? 9 : 38; }
+    if (this.indoors) {
+      if (game.ride) { cam.position.set(F.x, F.y + 1.28, F.z); cam.quaternion.copy(_q); return 72; } const eye = 1.62; if (this.mode === 'cockpit') { cam.position.set(F.x, F.y + eye + Math.abs(Math.sin(game.person.stride)) * 0.025, F.z); cam.quaternion.copy(_q); return 74; }
+      _w.set(0.3, 0, 0).applyAxisAngle(Y, -e.yaw); _t.set(F.x + _w.x, F.y + 1.6, F.z + _w.z); _w.set(0, 0.06, 1).applyQuaternion(_q); let far = 1.9; const d = game.in.d, top = FLOOR[d] + 2.42 - L.y; for (let i = 1; i <= 10; i++) { const q = 1.9 * i / 10, x = _t.x + _w.x * q - F.x, z = _t.z + _w.z * q - F.z; if (blocked(L.x + c * x + s * z, L.z - s * x + c * z, d, 0.12)) { far = Math.max(0.35, q - 0.25); break; } }
+      this.pull = this.fresh ? far : this.pull + (far - this.pull) * ease(far < this.pull ? 18 : 4, dt); cam.position.copy(_t).addScaledVector(_w, this.pull); cam.position.y = Math.max(F.y + 0.25, Math.min(F.y + top, cam.position.y)); cam.quaternion.copy(_q); return 70;
+    }
+    // Outside: behind the tower, above or below the waves but never half way
+    if (this.lookOut && !game.ride) _q.setFromAxisAngle(Y, -(v.heading + 0.5)).multiply(_q2.setFromAxisAngle(X, -0.10)); const at = this.hull0, far = 74 + Math.abs(v.u) * 0.8; _w.set(0, 0.10, 1).applyQuaternion(_q); _t.set(at.x, at.y + 5, at.z); cam.position.copy(_t).addScaledVector(_w, far); const under = v.pos.y < -10.5, y = cam.position.y; if (under) cam.position.y = Math.min(y, -1.3); else if (v.pos.y > -7.5) cam.position.y = Math.max(y, 1.4); else if (Math.abs(y) < 1.3) cam.position.y = this.camera.wet ? -1.3 : 1.3; cam.wet = cam.position.y < 0; const g = this.world.height(cam.position.x, cam.position.z) + 2.5; if (cam.position.y < g) cam.position.y = Math.min(g, cam.wet ? -1.3 : 1e9); cam.lookAt(_t.x - _w.x * 8, _t.y + 1, _t.z - _w.z * 8); return 58;
   }
 
   // Where something in the world lands on the screen, in layout units.

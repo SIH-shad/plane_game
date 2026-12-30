@@ -183,5 +183,12 @@ export function plan(world) {
   for (const p of ports) { things.push({ type: 'dock', x: p.x, z: p.z, y: p.y, heading: p.heading, seed: r(), site: p, long: p.long }); put(p, 'shed', -30, 24, Math.PI, { w: 9, d: 6, h: 5 }); put(p, 'lighthouse', -14, -34, 0); }
 
   things.push(...war.things, ...space.things);
-  return { bases, towns, ports, stations, roads, things, near, pic, free, centre: space.centre, forts: war.forts, targets: war.targets };
+  // ---------- the deep sea, and two quays for submarines ----------
+  const plant = world.plant; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = j * N + i, d = -12 - h[k]; if (d > 0) h[k] = -12 - d * (1 + 4 * d / 58) * (1 + 0.16 * Math.min(1, d / 30) * (plant(i / N, j / N) - 0.3)); }
+  const subs = [], mid = bases[0], good = ports.filter((p) => { for (let u = 170; u < 1200; u += 30) for (const v of [-75, -43, -10]) { const q = spot(p, u, v); if (H(q.x, q.z) > (u < 480 ? -8 : -20)) return false; } return true; }).sort((a, b) => Math.hypot(gap(a.x - mid.x), gap(a.z - mid.z)) - Math.hypot(gap(b.x - mid.x), gap(b.z - mid.z)));
+  for (const p of good.length > 1 ? [good[0], good.at(-1)] : good) {
+    const c = spot(p, 110, -46); around(c.x, c.z, 480, (i, x, z) => { const { u, v } = local(p, x, z), d = Math.hypot(Math.max(0, 40 - u, u - 480), Math.max(0, Math.abs(v + 46) - 14 - Math.max(0, u - 150) * 0.1)), to = -15 - Math.max(0, u - 150) * 0.05; h[i] = Math.min(h[i], mix(to, h[i], smooth(0, 40, d))); });
+    const s = spot(p, 88, -44.4), n = subs.length; subs.push({ kind: 'quay', x: s.x, z: s.z, heading: p.heading, r: 95, name: 'SUBMARINE QUAY', boat: ['SHUSHUK', 'KUMIR'][n], port: p }); const q = spot(p, 72, -32); things.push({ type: 'quay', x: q.x, z: q.z, y: p.y, heading: p.heading, seed: 0.5, site: subs[n], name: subs[n].boat });
+  }
+  return { bases, towns, ports, stations, roads, things, near, pic, free, centre: space.centre, forts: war.forts, targets: war.targets, subs };
 }

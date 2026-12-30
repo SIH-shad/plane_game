@@ -35,7 +35,7 @@ function landGrid() {
     }
   }
   const P = new THREE.Float32BufferAttribute(pos, 3), T = new THREE.Float32BufferAttribute(stitch, 2);
-  return parts.map(({ index, s, x, z }) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', P); g.setAttribute('stitch', T); g.setIndex(index); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, 170, z), Math.hypot(Q / 2 * s * Math.SQRT2, 230)); return g; });
+  return parts.map(({ index, s, x, z }) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', P); g.setAttribute('stitch', T); g.setIndex(index); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, 170, z), Math.hypot(Q / 2 * s * Math.SQRT2, 560)); return g; });
 }
 
 // A sprig of leaves, painted once. Every tree is made of these.
@@ -75,7 +75,7 @@ export class Landscape {
       varying vec3 vD;
       float peaks(vec2 d, float k, float seed){ vec2 p=d*k+seed; return vnoise(p)*.6+vnoise(p*2.3)*.28+vnoise(p*5.1)*.12+vnoise(p*13.)*.05+vnoise(p*31.)*.02; }
       void main(){
-        vec3 d=normalize(vD); vec3 c=skyBase(d); float s=max(dot(normalize(d.xz),normalize(SUN.xz)),0.), g=dot(d,SUN), ang=acos(clamp(g,-1.,1.));
+        vec3 d=normalize(vD); if(uDeep>.5){ gl_FragColor=vec4(waterBack(d),1.); return; } vec3 c=skyBase(d); float s=max(dot(normalize(d.xz),normalize(SUN.xz)),0.), g=dot(d,SUN), ang=acos(clamp(g,-1.,1.));
         float sun=smoothstep(.030,.026,ang); c+=vec3(1.,.70,.38)*exp(-ang*9.)*.35;
         if(d.y>-.02){
           vec2 q=d.xz/(d.y+.10);
@@ -104,7 +104,7 @@ export class Landscape {
       vertexShader: VERT + LAND + /* glsl */`
       attribute vec2 stitch; uniform vec2 uSnap; varying vec3 vW;
       void main(){ vec2 p=position.xz+uSnap;
-        float h=(max(land(p+stitch).r,0.)+max(land(p-stitch).r,0.))*.5;
+        float lo=uDeep>.5?-999.:0., h=(max(land(p+stitch).r,lo)+max(land(p-stitch).r,lo))*.5; // from below you see the real sea bed
         vW=vec3(p.x,h,p.y); gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }`,
       fragmentShader: COMMON + LAND + /* glsl */`
       varying vec3 vW;
@@ -125,7 +125,12 @@ export class Landscape {
         vec2 xz=vW.xz; vec3 V=vW-cameraPosition; float dist=length(V); V/=dist; float px=dist*uPx, aa=px*.7+.015;
         vec4 t=land(xz); float n1=vnoise(xz/26.), n2=tn(xz/54.).g, n3=tn(xz/7.3).g, fine=mix(.5,tn(xz/1.9).a,1.-smoothstep(.1,.6,px)); vec4 w1=tn(xz/190.); vec3 c;
         float h=t.r+((n1-.5)*2.4+(n2-.5)*1.1)*(1.-smoothstep(4.,14.,abs(t.r)));
-        if(h<0.){
+        if(uDeep>.5&&t.r<1.5){
+          // ---- sea bed ----
+          float e=max(px*.8,9.); vec3 n=normalize(vec3(land(xz-vec2(e,0)).r-land(xz+vec2(e,0)).r,2.*e,land(xz-vec2(0,e)).r-land(xz+vec2(0,e)).r)); float bk=1.-smoothstep(.1,1.2,px), rk=smoothstep(.16,.36,1.-n.y+(n1-.5)*.14+(n3-.5)*.10); float b0=tn(xz/4.1).g+tn(xz/1.7).a*.3, bx=tn((xz+vec2(.3,0.))/4.1).g+tn((xz+vec2(.3,0.))/1.7).a*.3, bz=tn((xz+vec2(0.,.3))/4.1).g+tn((xz+vec2(0.,.3))/1.7).a*.3; n=normalize(n-vec3(bx-b0,0.,bz-b0)*bk*mix(1.1,3.2,rk));
+          float wv=sin(dot(xz,vec2(.9,.42))*2.6+tn(xz/19.).r*9.)*.5+.5; vec3 sand=vec3(.86,.74,.56)*(.72+.2*n3+.14*wv*bk+.12*n2); vec3 rock=vec3(.42,.40,.42)*(.7+.5*tn(xz/9.).b+.2*(fine-.5)); c=mix(sand,rock,rk); float weed=smoothstep(.56,.72,tn(xz/47.).r+n3*.16)*(1.-rk); c=mix(c,vec3(.20,.32,.16)*(.7+.7*n3),weed*.8*smoothstep(-70.,-34.,t.r));
+          c*=vec3(.55,.56,.60)+vec3(.62,.56,.44)*max(dot(n,normalize(vec3(LIGHT.x*.4,1.,LIGHT.z*.4))),0.); c+=c*ripple(xz)*exp(t.r*.05)*1.3*bk;
+        } else if(h<0.){
           // ---- sea ----
           float dp=-h, near=1.-smoothstep(.15,1.6,px); vec2 gr=vec2(0.); float s0=waves(xz+(w1.rg-.5)*9.,px,gr);
           float e=max(2.,px*1.5), r0=tn(xz/61.+uTime*.012).r; gr+=vec2(tn((xz+vec2(e,0.))/61.+uTime*.012).r-r0,tn((xz+vec2(0.,e))/61.+uTime*.012).r-r0)/e*2.2;
@@ -253,9 +258,9 @@ export class Landscape {
     this.clouds.frustumCulled = false; this.clouds.renderOrder = 5; scene.add(this.clouds);
   }
 
-  update(camera, high, reach) {
-    this.grass.visible = high < 40; this.trees.visible = high < 330; this.far.visible = high < 2600; this.uReach.value = reach; this.uEye.value.copy(camera.position); this.sky.position.copy(camera.position);
-    const c = camera.position, n = [0, 0], F = (NEAR - 1.2) * TREE, B = (NEAR - 2.4) * TREE; for (const t of this.planted) { const dx = gap(t.x - c.x), dz = gap(t.z - c.z), d = Math.hypot(dx, dz); if (d > 1650) continue; for (const i of [0, 1]) if (i ? d > B : d < F) this.spots[i].a.array.set([c.x + dx, t.y, c.z + dz, Math.floor(t.seed * 60) + t.size / 2], n[i]++ * 4); } this.spots.forEach(({ g, a }, i) => { g.instanceCount = n[i]; a.needsUpdate = true; }); this.town.visible = n[0] > 0; this.townFar.visible = n[1] > 0;
+  update(camera, high, reach, deep = false) {
+    this.clouds.visible = !deep; this.grass.visible = !deep && high < 40; this.trees.visible = !deep && high < 330; this.far.visible = !deep && high < 2600; this.uReach.value = reach; this.uEye.value.copy(camera.position); this.sky.position.copy(camera.position);
+    const c = camera.position, n = [0, 0], F = (NEAR - 1.2) * TREE, B = (NEAR - 2.4) * TREE; for (const t of this.planted) { const dx = gap(t.x - c.x), dz = gap(t.z - c.z), d = Math.hypot(dx, dz); if (d > 1650) continue; for (const i of [0, 1]) if (i ? d > B : d < F) this.spots[i].a.array.set([c.x + dx, t.y, c.z + dz, Math.floor(t.seed * 60) + t.size / 2], n[i]++ * 4); } this.spots.forEach(({ g, a }, i) => { g.instanceCount = n[i]; a.needsUpdate = true; }); this.town.visible = !deep && n[0] > 0; this.townFar.visible = !deep && n[1] > 0;
     this.uSnap.value.set(Math.round(camera.position.x / SNAP) * SNAP, Math.round(camera.position.z / SNAP) * SNAP); this.land.position.set(this.uSnap.value.x, 0, this.uSnap.value.y); /* only so that three.js knows where the pieces are */
   }
 }

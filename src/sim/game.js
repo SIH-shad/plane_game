@@ -12,6 +12,9 @@ import { Heli, HELI } from './heli.js';
 import { War, at as fortSpot } from './forts.js';
 import { Centre, LAYOUT } from './centre.js';
 import { Space } from './space.js';
+import { Sub, Fish, FISH } from './sub.js';
+import { Sonar } from './sonar.js';
+import { FLOOR, HULL, LADDERS, HATCH, TOWER, STATIONS, push as wallPush, roomAt } from './boat.js';
 
 export const RULES = {
   gunRate: 18, bulletSpeed: 950, bulletLife: 1.5, bulletDamage: 8, bulletRadius: 9,
@@ -62,7 +65,7 @@ export class Game {
     const s = world.spawn, jet = this.#air(s.x, 130, s.z, s.heading);
     this.player = new Pilot('YOU', 0, jet.flight, false); this.pilots.push(this.player);
     // Online: `net` talks to the server, `others` are your friends, `seat` is 0 at the wheel.
-    this.seat = 0; this.deck = null;
+    this.seat = 0; this.deck = null; this.cabin = null; /* the submarine you are inside of */ this.fish = []; this.sonar = new Sonar();
     this.person = new Person(s.x, 0, s.z, s.heading); this.ride = null; this.enter(jet);
   }
 
@@ -81,6 +84,7 @@ export class Game {
     for (const f of P.forts) { for (const x of [-16, 16]) { const p = fortSpot(f, x, 14); V.push(new Plane('heli', p.x, f.y, p.z, f.heading)); } const p = fortSpot(f, 24, 0); V.push(new Craft('jeep', p.x, f.y, p.z, f.heading + Math.PI)); }
     for (const b of P.bases) { const p = spot(b, -142, 34); V.push(new Plane('bomber', p.x, b.y, p.z, b.heading - Math.PI / 2)); }
     { const c = P.centre, on = (k, u, v, a) => { const p = spot(c, u, v); V.push(k === 'heli' ? new Plane(k, p.x, c.y, p.z, c.heading + a) : new Craft(k, p.x, c.y, p.z, c.heading + a)); }; on('heli', ...LAYOUT.heli, 0); on('jeep', -70, 36, 0); on('car', -98, 36, 0); on('jeep', 20, 40, Math.PI); }
+    for (const q of P.subs) V.push(new Sub(q.x, -3.2, q.z, q.heading, q.boat));
     V.forEach((v, i) => { v.id = i + 1; }); this.solids.moving = V.flatMap((v) => v.hull || []); for (const t of this.war.targets) if (t.kind === 'ship') { t.hull = { x: 0, z: 0, c: 1, s: 0, hx: 6.4, hz: 33, y0: -4, y1: 5 }; this.solids.moving.push(t.hull); }
   }
   #air(x, y, z, heading) { const j = new Plane('jet', x, y, z, heading, true); j.id = 1000 + nextId++; this.vehicles.push(j); return j; }
@@ -104,7 +108,7 @@ export class Game {
   }
   nearestBase() { return this.#closest(this.body.pos); }
   #closest(p) { return [...this.world.places.bases].sort((a, b) => Math.hypot(gap(a.x - p.x), gap(a.z - p.z)) - Math.hypot(gap(b.x - p.x), gap(b.z - p.z)))[0]; }
-  rescue(b = this.nearestBase()) { if (this.net && this.ride) { if (!this.seat && this.airborne) this.ride.flight.dead = true; this.net.stand(this.ride, this.seat); } this.#toBase(b); }
+  rescue(b = this.nearestBase()) { this.cabin = null; if (this.net && this.ride) { if (!this.seat && this.airborne) this.ride.flight.dead = true; this.net.stand(this.ride, this.seat); } this.#toBase(b); }
   #toBase(b) {
     const old = this.ride; this.ride = null; this.seat = 0; this.deck = null; if (old) { if (old.temp) this.vehicles.splice(this.vehicles.indexOf(old), 1); else if (!this.net) old.idle = 1e3; }
     const me = this.player, p = spot(b, 45, 58), at = this.body.pos; me.alive = true; me.hp = 100; me.deadFor = 0; me.shield = 4; me.lock = 0; me.target = null; this.stopFight();
@@ -113,17 +117,17 @@ export class Game {
     this.#keepNear(true); this.events.push({ type: 'respawn', pilot: me });
   }
 
-  dropped(v) { const p = v.pos, c = Math.cos(v.heading), s = Math.sin(v.heading); this.ride = null; this.seat = 0; this.person.place(p.x - c * 2.4, p.y + 0.5, p.z - s * 2.4, v.heading); this.events.push({ type: 'leave', ride: v }); }
+  dropped(v) { if (v.spec.sub) { this.ride = null; this.inside(v, STATIONS[0].x, STATIONS[0].z + 0.5, 0); return; } const p = v.pos, c = Math.cos(v.heading), s = Math.sin(v.heading); this.ride = null; this.seat = 0; this.person.place(p.x - c * 2.4, p.y + 0.5, p.z - s * 2.4, v.heading); this.events.push({ type: 'leave', ride: v }); }
   // The thing you were a passenger in is gone
-  lostRide(at) { const me = this.player; if (!me.alive) return; me.alive = false; me.deadFor = 0; me.hp = 0; this.ride = null; this.seat = 0; this.person.place(at.x, Math.max(0, at.y), at.z); this.events.push({ type: 'kill', pilot: me, by: null, how: 'wreck', pos: at.clone(), vel: null }); }
+  lostRide(at) { const me = this.player; if (!me.alive) return; me.alive = false; me.deadFor = 0; me.hp = 0; const boat = this.cabin; this.ride = this.cabin = this.deck = null; this.seat = 0; this.person.place(at.x, Math.max(0, at.y), at.z); this.events.push({ type: 'kill', pilot: me, by: null, how: boat ? 'sub' : 'wreck', pos: at.clone(), vel: null }); }
 
   startFight() { if (this.fighting || this.net) return; this.fighting = true; for (let i = 0; i < RULES.enemies; i++) this.#spawnEnemy(2200 + i * 900); }
   stopFight() { this.fighting = false; this.pilots = this.pilots.filter((p) => !p.bot); this.missiles.length = 0; this.player.target = null; this.player.lock = 0; }
 
   // ---------- getting in and out ----------
   nearRide() {
-    if (this.ride || !this.player.alive) return null; const p = this.person.pos; let best = null, bd = 1e9;
-    for (const v of this.vehicles) { if (!v.alive) continue; const dx = p.x - v.pos.x, dz = p.z - v.pos.z; if (Math.abs(dx) > 60 || Math.abs(dz) > 60 || Math.abs(p.y - v.pos.y) > 7) continue;
+    if (this.ride || this.cabin || !this.player.alive) return null; const p = this.person.pos; let best = null, bd = 1e9;
+    for (const v of this.vehicles) { if (!v.alive) continue; const dx = p.x - v.pos.x, dz = p.z - v.pos.z; if (Math.abs(dx) > 60 || Math.abs(dz) > 60 || Math.abs(p.y - v.pos.y) > (v.spec.sub ? 9 : 7) || (v.spec.sub && v.pos.y < -5.5)) continue;
       let d = Math.hypot(dx, dz); if (v.hull) { const h = v.hull[0], a = Math.abs(dx * h.c + dz * h.s) - h.hx, b = Math.abs(-dx * h.s + dz * h.c) - h.hz; d = Math.hypot(Math.max(0, a), Math.max(0, b)) * 2 + 3; }
       if (d < v.spec.reach && d < bd) { bd = d; best = v; } }
     return best;
@@ -134,7 +138,7 @@ export class Game {
     this.events.push({ type: 'enter', ride: v, seat });
   }
   leave() {
-    const v = this.ride, w = this.world; if (!v) return false; const p = v.pos, s = Math.sin(v.heading), c = Math.cos(v.heading);
+    const v = this.ride, w = this.world; if (!v) return false; if (v.spec.sub) { const h = STATIONS[0]; this.ride = null; this.inside(v, h.x, h.z + 0.5, 0, 0); this.#afterLeave(v, 'leave'); return true; } const p = v.pos, s = Math.sin(v.heading), c = Math.cos(v.heading);
     if (v.spec.plane && !v.flight.landed) { // jump out, the parachute opens by itself
       this.ride = null; this.person.place(p.x, p.y + 3, p.z, v.heading); this.person.vel.copy(v.vel).multiplyScalar(0.35); this.person.vel.y = 7; this.person.air = 0.2; this.person.state = 'chute'; if (!this.seat) v.flight.dead = true; this.#afterLeave(v, 'bail'); return true; }
     if (Math.abs(v.speed) > (v.kind === 'ship' ? 20 : 9)) return false;
@@ -145,6 +149,51 @@ export class Game {
     this.ride = null; this.person.place(...at, v.heading); this.#afterLeave(v, 'leave'); return true;
   }
   #afterLeave(v, type) { const seat = this.seat; this.seat = 0; this.net?.stand(v, seat); if (v.spec.plane && !seat) { v.hp = this.player.hp; v.flight.stick.x = v.flight.stick.y = 0; if (v.kind === 'heli') v.flight.throttle = v.flight.boost = 0; if (this.mode === 'explore' || type === 'bail') this.stopFight(); } this.player.hp = 100; this.player.lock = 0; this.player.target = null; this.events.push({ type, ride: v }); }
+
+  // ---------- inside the submarine ----------
+  // x, z: where you stand in the boat's own space. d: 0 upper deck, 1 lower deck
+  inside(v, x, z, d, heading = 0) { const p = this.person; this.cabin = v; p.carry = 0; p.state = 'stand'; p.vel.set(0, 0, 0); p.air = 0; this.in = { x, z, d, y: FLOOR[d], from: FLOOR[d], t: 1, px: x, pz: z, py: FLOOR[d] }; p.heading = v.heading + heading; this.input.yaw = p.heading; this.#berth(); p.prevPos.copy(p.pos); this.events.push({ type: 'aboard', ride: v }); }
+  #berth() { const v = this.cabin, i = this.in, p = this.person, at = (P, H, x, y, z, out) => { const s = Math.sin(H), c = Math.cos(H); out.set(P.x + c * x - s * z, P.y + y, P.z + s * x + c * z); }; at(v.prevPos, this.wasHead ?? v.heading, i.px, i.py, i.pz, p.prevPos); at(v.pos, v.heading, i.x, i.y, i.z, p.pos); this.deck = { v, x: i.x, z: i.z, heading: v.heading, cabin: true }; }
+  #indoors(dt) {
+    const v = this.cabin, i = this.in, p = this.person, inp = this.input; if (!v.alive) return; const turn = wrapPi(v.heading - (this.wasHead ?? v.heading)); p.heading += turn; this.turned = (this.turned || 0) + turn; i.px = i.x; i.pz = i.z; i.py = i.y;
+    if (i.t < 1) { i.t = Math.min(1, i.t + dt / 1.1); i.y = i.from + (FLOOR[i.d] - i.from) * i.t; p.speed = 1.4; p.state = 'walk'; p.stride += dt * 5; if (i.t === 1 && i.then) { const f = i.then; i.then = null; f(); return; } this.#berth(); return; }
+    const len = Math.min(1, Math.hypot(inp.x, inp.y)), a = Math.atan2(inp.x, inp.y) + inp.yaw, top = inp.run ? 4.6 : 2.5, l = a - v.heading, k = 1 - Math.exp(-11 * dt); i.vx = (i.vx || 0) + (Math.sin(l) * len * top - (i.vx || 0)) * k; i.vz = (i.vz || 0) + (-Math.cos(l) * len * top - (i.vz || 0)) * k; if (len > 0.05) p.heading += wrapPi(a - p.heading) * (1 - Math.exp(-12 * dt));
+    i.x += i.vx * dt; i.z += i.vz * dt; wallPush(i, i.d); p.speed = Math.hypot(i.x - i.px, i.z - i.pz) / dt; p.stride += p.speed * dt * 1.75; p.state = p.speed > 0.35 ? (p.speed > 3.6 ? 'run' : 'walk') : 'stand'; this.#berth(); v.idle = 0;
+  }
+  // Ladders: a short climb, then `then`
+  climb(to, y, then) { const i = this.in; i.from = i.y; i.t = 0; i.d = to; i.then = then || null; this.events.push({ type: 'lift', soft: true }); if (y !== undefined) { i.from = y; } }
+  boatRoom() { return this.cabin && this.in ? roomAt(this.in.d, this.in.z) : null; }
+  // What you can do right here in the submarine: { say, go } where go() may return the name of a panel
+  boatAction() {
+    const p = this.person, me = this.player; if (this.ride || !me.alive) return null; const v = this.cabin;
+    if (!v) { // on the bridge, or on deck near the hatch
+      const d = this.deck?.v; const n = d?.spec.sub ? d : this.nearRide(); if (!n?.spec.sub) return null; const high = p.pos.y > n.pos.y + 9; return { say: high ? 'CLIMB DOWN INTO THE CONTROL ROOM' : `GO ABOARD THE ${n.name}`, go: () => (high ? this.inside(n, TOWER.x, TOWER.z + 0.6, 0) : this.inside(n, HATCH.x - 0.6, HATCH.z + 0.7, 0, -2.4)) }; }
+    const i = this.in; if (i.t < 1) return null; const near = (o, r) => Math.hypot(i.x - o.x, i.z - o.z) < r, up = v.keel < 9.4;
+    for (const l of LADDERS) if (near(l, 0.95) && (l.a === i.d || l.b === i.d)) { const to = l.a === i.d ? l.b : l.a; return { say: l.say[l.a === i.d ? 0 : 1], go: () => { i.x = l.x > 0 ? Math.min(l.x, 2.6) : Math.max(l.x, -2.6); this.climb(to); } }; }
+    if (i.d === 0 && near(HATCH, 0.95)) return up ? { say: 'CLIMB OUT ON DECK', go: () => this.outside(v, HATCH.x - 1.5, HATCH.z, HULL.deck) } : { say: 'THE HATCH OPENS ONLY AT THE SURFACE', no: true, go: () => null };
+    if (i.d === 0 && near(TOWER, 0.9)) return up ? { say: 'CLIMB UP TO THE BRIDGE', go: () => this.outside(v, 0, HULL.sail.z + 1, HULL.sail.top) } : { say: 'THE BRIDGE IS UNDER WATER', no: true, go: () => null };
+    let best = null, bd = 1e9; for (const s of STATIONS) if (s.d === i.d) { const d = Math.hypot(i.x - s.x, i.z - s.z); if (d < s.r && d < bd) { bd = d; best = s; } } if (!best) return null;
+    if (best.id === 'helm') { const w = v.seats?.[0]; return w && this.net && w !== this.net.id ? { say: `${this.net.nameOf(w)} IS AT THE HELM`, no: true, go: () => null } : { say: best.say, go: () => 'helm' }; }
+    if (best.id === 'tubes') { const S = v.S, n = S.tubes.findIndex((t) => !t.s); return n < 0 ? { say: 'ALL SIX TUBES ARE FULL', no: true, go: () => null } : !S.stock ? { say: 'NO TORPEDOES LEFT. GET MORE AT THE QUAY', no: true, go: () => null } : { say: `PUSH A TORPEDO INTO TUBE ${n + 1}`, go: () => { this.boatOrder({ a: 'load', i: n, hand: 1 }); this.events.push({ type: 'fit' }); } }; }
+    return { say: best.say, go: () => best.id };
+  }
+  outside(v, x, z, y) { const s = Math.sin(v.heading), c = Math.cos(v.heading); this.cabin = null; this.in = null; this.person.place(v.pos.x + c * x - s * z, v.pos.y + y + 0.02, v.pos.z + s * x + c * z, v.heading); this.input.yaw = v.heading; this.events.push({ type: 'ashore', ride: v }); }
+  // An order from you. Online, the computer that moves the boat gets it.
+  get boat() { return this.cabin || (this.ride?.spec.sub ? this.ride : null); }
+  boatOrder(o, v = this.boat) { if (!v) return; if (o.a === 'ping') this.sonar.ping(); if (this.net && v.owner !== this.net.id) return this.net.say({ k: 'sub', id: v.id, o }); v.order({ ...o, by: this.net?.id || 0 }); if (o.a === 'ping') { this.events.push({ type: 'ping', pos: v.pos.clone() }); this.net?.say({ k: 'sub', id: v.id, ping: 1 }); } v.urgent = true; }
+  toQuay(n = 0) { const q = this.world.places.subs[n] || this.world.places.subs[0]; this.rescue(); const at = this.body.pos, p = spot(q, -14, 9); this.person.place(at.x + gap(p.x - at.x), 2.4, at.z + gap(p.z - at.z), q.heading); this.input.yaw = q.heading; this.#keepNear(true); this.events.push({ type: 'respawn', pilot: this.player }); }
+
+  // Torpedoes in the water, and what they can hit
+  #torpedoes(dt) {
+    for (const v of this.vehicles) if (v.spec.sub && v.shots?.length) { for (const s of v.shots) { const S = Math.sin(v.heading), C = Math.cos(v.heading), z = -50, x = s.side * 1.6, f = new Fish({ id: (this.net?.id || 0) * 1000 + (this.fishId = ((this.fishId || 0) + 1) % 1000), from: v, x: v.pos.x + C * x - S * z, y: v.pos.y - 1.2 - Math.sin(v.pitch) * z, z: v.pos.z + S * x + C * z, heading: v.heading, head: s.head, dep: s.dep, arm: s.arm, key: s.key }); f.v = 9 + Math.max(0, v.u); this.fish.push(f); this.events.push({ type: 'torpedo', pos: f.pos.clone(), f }); this.net?.say({ k: 'sub', id: v.id, fish: f.id }); } v.shots.length = 0; }
+    if (!this.fish.length) return; if (this.fishTick !== this.ticks >> 3) { this.fishTick = this.ticks >> 3; const L = this.prey = []; for (const s of this.sonar.sources(this, null)) { if (s.kind === 'fish') continue; const c = s.c; if (c?.safe) continue; L.push({ key: s.key, x: s.x, y: s.y, z: s.z, heading: s.heading, vx: Math.sin(s.heading) * s.speed, vz: -Math.cos(s.heading) * s.speed, half: s.kind === 'whale' ? 0 : s.half, sub: s.kind === 'sub', hot: s.kind === 'whale' ? 0 : s.kind === 'raft' ? 0.35 : s.speed < 1 ? 0.7 : 1, s }); } }
+    for (let i = this.fish.length - 1; i >= 0; i--) { const f = this.fish[i], prey = f.mine ? this.prey.filter((c) => c.s.kind !== 'whale' && !(c.s.v && (c.s.v === f.from || c.s.v.docked))) : [], r = f.step(dt, prey, this.world, gap); if (!f.mine && f.t > f.until) { this.fish.splice(i, 1); continue; } if (!r || !f.mine) continue; this.fish.splice(i, 1); if (r === 'end') { this.events.push({ type: 'fishend', f }); continue; } this.#blow(f, r); }
+  }
+  #blow(f, r) {
+    const p = f.pos, deep = p.y < -26; this.net?.say({ k: 'sub', id: f.from.id, boom: [f.id, +p.x.toFixed(1), +p.y.toFixed(1), +p.z.toFixed(1)] }); this.events.push({ type: 'impact', pos: p.clone().setY(deep ? p.y : 0), wet: true, deep, torpedo: true }); const c = f.hit?.s; let name = null, kill = false;
+    if (c?.v) { name = c.v.name; this.net ? this.net.say({ k: 'sub', id: c.v.id, hit: 55 }) : c.v.hurt(55); kill = !this.net && c.v.hp <= 0; } else if (r === 'hit') { const h = this.war.blast({ x: p.x, y: 0, z: p.z }, { full: 26, some: 45 }, { full: 0, some: 0 }); if (h) { name = h.name; kill = h.kill; } }
+    this.events.push({ type: 'torpedoed', name, kill, ground: r === 'land', f });
+  }
 
   // ---------- fuel ----------
   // Who can fill up here? Airports serve planes and cars, stations serve cars, ports serve boats and float planes.
@@ -162,7 +211,7 @@ export class Game {
     const P = this.world.places, p = v.pos, L = v.spec.fuel === 'air' ? (v.kind === 'mini' ? [...P.bases, ...P.ports] : v.kind === 'heli' ? [...P.bases, ...P.forts] : P.bases) : v.spec.fuel === 'car' ? [...P.stations, ...P.bases] : P.ports; let best = null, d = 1e9;
     for (const o of L) { const q = Math.hypot(gap(o.x - p.x), gap(o.z - p.z)); if (q < d) { d = q; best = o; } } return { at: best, d };
   }
-  placeAt(p) { const P = this.world.places; for (const L of [[P.centre], P.forts, P.ports, P.towns, P.bases]) for (const o of L) if (Math.hypot(gap(o.x - p.x), gap(o.z - p.z)) < o.r) return o; return null; }
+  placeAt(p) { const P = this.world.places; for (const L of [[P.centre], P.subs, P.forts, P.ports, P.towns, P.bases]) for (const o of L) if (Math.hypot(gap(o.x - p.x), gap(o.z - p.z)) < o.r) return o; return null; }
 
   #burn(v, dt) {
     let use; if (v.spec.plane) { const f = v.flight, i = this.player.input; use = f.landed ? 0.06 + f.throttle * 0.6 + f.boost : 0.35 + i.throttle + f.boost * (v.kind === 'heli' ? 0.8 : 2.6); } else use = Math.abs(v.gas) * (this.input.boost ? 1.8 : 1) + 0.04;
@@ -186,24 +235,24 @@ export class Game {
   // Call once per drawn frame. Everything advances in equal small steps, which
   // keeps the controls identical on a 60 Hz laptop and a 144 Hz monitor.
   update(dt) {
-    this.left = Math.min(this.left + dt, 0.1); this.#carry();
+    this.left = Math.min(this.left + dt, 0.1); this.#carry(); if (this.boat) this.sonar.update(dt, this, this.boat);
     while (this.left >= STEP) { this.#tick(STEP); this.left -= STEP; }
     this.blend = this.left / STEP;
   }
 
   // Standing on a ship: it takes you along, even when a friend is steering it.
   #carry() {
-    const d = this.deck, p = this.person; if (!d || this.ride) return; const v = d.v; if (!v.alive) { this.deck = null; return; } const s = Math.sin(v.heading), c = Math.cos(v.heading), x = v.pos.x + c * d.x - s * d.z, z = v.pos.z + s * d.x + c * d.z, dx = x - p.pos.x, dz = z - p.pos.z, turn = wrapPi(v.heading - d.heading);
+    const d = this.deck, p = this.person; if (!d || this.ride || this.cabin) return; const v = d.v; if (!v.alive) { this.deck = null; return; } const s = Math.sin(v.heading), c = Math.cos(v.heading), x = v.pos.x + c * d.x - s * d.z, z = v.pos.z + s * d.x + c * d.z, dx = x - p.pos.x, dz = z - p.pos.z, turn = wrapPi(v.heading - d.heading);
     p.pos.x = x; p.pos.z = z; p.prevPos.x += dx; p.prevPos.z += dz; p.heading += turn; this.turned = (this.turned || 0) + turn; d.heading = v.heading;
   }
   #board() {
-    const p = this.person.pos; this.deck = null; if (this.ride || p.y < 4) return;
-    for (const v of this.vehicles) { if (!v.hull || !v.alive) continue; const h = v.hull[0], dx = p.x - v.pos.x, dz = p.z - v.pos.z, x = dx * h.c + dz * h.s, z = -dx * h.s + dz * h.c; if (Math.abs(x) < h.hx + 0.3 && Math.abs(z) < h.hz + 0.5 && p.y < 16) { this.deck = { v, x, z, heading: v.heading }; return; } }
+    const p = this.person.pos; this.deck = null; if (this.ride || p.y < 1) return;
+    for (const v of this.vehicles) { if (!v.hull || !v.alive || (v.spec.sub ? p.y < v.pos.y + 4.6 : p.y < 4)) continue; const h = v.hull[0], dx = p.x - v.pos.x, dz = p.z - v.pos.z, x = dx * h.c + dz * h.s, z = -dx * h.s + dz * h.c; if (Math.abs(x) < h.hx + 0.3 && Math.abs(z) < h.hz + 0.5 && p.y < 16) { this.deck = { v, x, z, heading: v.heading }; return; } }
   }
 
   // The world repeats, so parked things jump to whichever copy of the world you are in.
   #keepNear(all) {
-    const p = this.body.pos; for (const v of this.vehicles) { if (v === this.ride) continue; const dx = Math.round((p.x - v.pos.x) / SIZE) * SIZE, dz = Math.round((p.z - v.pos.z) / SIZE) * SIZE; if (dx || dz) { v.pos.x += dx; v.pos.z += dz; v.prevPos.x += dx; v.prevPos.z += dz; if (v.hull && all) v.step(0, STILL, this.solids); } }
+    const p = this.body.pos; for (const v of this.vehicles) { if (v === this.ride || v === this.cabin) continue; const dx = Math.round((p.x - v.pos.x) / SIZE) * SIZE, dz = Math.round((p.z - v.pos.z) / SIZE) * SIZE; if (dx || dz) { v.pos.x += dx; v.pos.z += dz; v.prevPos.x += dx; v.prevPos.z += dz; if (v.spec.sub) v.sync(0); else if (v.hull && all) v.step(0, STILL, this.solids); } }
   }
   #shove(p, r, self) { let hit = 0; for (const v of this.vehicles) { if (v === self || v.hull || !v.alive) continue; const dx = p.x - v.pos.x, dz = p.z - v.pos.z; if (Math.abs(dx) > 6 || Math.abs(dz) > 6 || Math.abs(p.y - v.pos.y) > 2.2) continue; const m = r + (v.spec.plane ? 1.7 : 1.35) - Math.hypot(dx, dz); if (m > 0) { const d = Math.hypot(dx, dz) || 1; p.x += dx / d * m; p.z += dz / d * m; hit = m; } } return hit; }
 
@@ -211,15 +260,16 @@ export class Game {
     this.time += dt; const me = this.player, ride = this.ride;
     if ((this.ticks = (this.ticks || 0) + 1) % 60 === 0) this.#keepNear();
     // ---- you: on foot or at the wheel ----
-    if (me.alive && !ride) { this.#carry(); this.person.step(dt, this.input, this.solids); this.#shove(this.person.pos, 0.4, null); this.#board(); } else if (ride && this.seat) this.person.pos.copy(ride.pos);
-    if (me.alive && ride && !this.seat && !ride.spec.plane) {
+    if (this.cabin && !ride) { /* moved after the boat, below */ } else if (me.alive && !ride) { this.#carry(); this.person.step(dt, this.input, this.solids); this.#shove(this.person.pos, 0.4, null); this.#board(); } else if (ride && this.seat) this.person.pos.copy(ride.pos);
+    if (ride?.spec.sub) { this.person.pos.copy(ride.pos); ride.idle = 0; if (me.alive) ride.input = this.input; }
+    if (me.alive && ride && !this.seat && !ride.spec.plane && !ride.spec.sub) {
       ride.step(dt, this.input, this.solids); this.#burn(ride, dt); if (ride.spec.land) { const h = this.#shove(ride.pos, 1.4, ride); if (h > 0) ride.speed *= 0.93; }
       if (ride.bump > 0.35 && !ride.bumped) { ride.bumped = true; this.events.push({ type: 'bump', ride, pos: ride.pos.clone(), hard: ride.bump }); if (ride.spec.land) ride.hp -= ride.bump * 30; } else if (ride.bump < 0.1) ride.bumped = false;
       if (ride.hp <= 0) this.#kill(me, null, 'wreck');
     }
     // ---- things nobody is driving ----
     const at = this.body.pos;
-    for (let i = this.vehicles.length - 1; i >= 0; i--) { const v = this.vehicles[i]; if (v === ride || v.by) continue; v.idle += dt;
+    for (let i = this.vehicles.length - 1; i >= 0; i--) { const v = this.vehicles[i]; if (v.spec.sub) { this.#boatTick(v, dt, at); continue; } if (v === ride || v.by) continue; v.idle += dt;
       if (!v.alive && this.net) continue;
       if (!v.alive) { if (v.temp) this.vehicles.splice(i, 1); else if (v.idle > 25) { v.reset(); this.#keepNear(true); } continue; }
       const d = Math.abs(v.pos.x - at.x) + Math.abs(v.pos.z - at.z);
@@ -227,6 +277,7 @@ export class Game {
       else if (v.spec.sea ? d < 900 : Math.abs(v.speed) > 0.05 || v.air || v.idle < 1) v.step(dt, v.spec.land ? PARK : STILL, this.solids); else { v.prevPos.copy(v.pos); v.prevQuat.copy(v.quat); }
       if (!this.net && !v.temp && v.idle > 150 && d > 700 && Math.hypot(gap(v.pos.x - v.home.x), gap(v.pos.z - v.home.z)) > 25) { v.reset(); this.#keepNear(true); }
     }
+    if (this.cabin && !ride && me.alive) this.#indoors(dt); this.wasHead = this.boat?.heading; this.#torpedoes(dt);
     // Enemy jets only come for you when you are up in a jet and looking for a fight.
     if (this.mode !== 'title') { this.up = this.armed && this.airborne ? (this.up || 0) + dt : 0; if (this.hunted && this.up > 6 && !this.fighting) this.startFight(); if (this.fighting && this.mode === 'explore' && (!this.hunted || !this.flying || ride.flight.landed)) this.stopFight(); }
 
@@ -254,6 +305,16 @@ export class Game {
       if (this.fighting) this.#spawnEnemy(2600 + Math.random() * 1200);
     }
   }
+
+  // A submarine sails on by itself. Online, one computer moves it: whoever gave the last order at its helm.
+  #boatTick(v, dt, at) {
+    const mine = !this.net || v.owner === this.net.id, on = v === this.boat; v.idle += dt; if (on) v.idle = 0;
+    if (!v.alive) { if (!this.net && v.idle > 40) { v.reset(); this.#keepNear(true); } return; } if (!mine) return; if (!this.net && !on && v.idle > 240 && Math.abs(v.pos.x - at.x) + Math.abs(v.pos.z - at.z) > 900 && Math.hypot(gap(v.pos.x - v.home.x), gap(v.pos.z - v.home.z)) > 60) { v.reset(); this.#keepNear(true); return; }
+    if (!on && v.calm && Math.abs(v.pos.x - at.x) + Math.abs(v.pos.z - at.z) > 900) { v.prevPos.copy(v.pos); v.prevQuat.copy(v.quat); return; }
+    v.step(dt, on && this.ride === v && !this.seat ? { x: this.input.x, y: this.input.y, lift: this.input.lift || 0 } : null, this.solids); if (v.hp <= 0) this.sunk(v);
+  }
+  // The boat is lost, with everyone in it
+  sunk(v) { const me = this.player, on = v === this.boat; v.alive = false; v.idle = 0; this.events.push({ type: 'impact', pos: v.pos.clone(), wet: true, deep: true }); this.net?.lost(v, null, 'sunk'); if (on && me.alive) { this.ride = null; this.seat = 0; this.cabin = null; this.deck = null; me.alive = false; me.deadFor = 0; me.hp = 0; this.person.place(v.pos.x, 0, v.pos.z); this.events.push({ type: 'kill', pilot: me, by: null, how: 'sub', pos: v.pos.clone(), vel: null }); } }
 
   #respawn(p) {
     const at = this.body.pos, y = this.world.surface(at.x, at.z) + 380, j = this.#air(at.x, y, at.z, p.flight.heading);
@@ -405,7 +466,7 @@ export class Game {
     p.alive = false; p.deadFor = 0; p.hp = 0; p.deaths++;
     if (by && !this.net) by.kills++;
     const v = p === this.player ? this.ride : null, at = v ? v.pos : p.flight.pos;
-    if (v) { v.alive = false; v.idle = 0; this.ride = null; this.seat = 0; this.net?.lost(v, by, how); this.person.place(at.x, Math.max(at.y, 0), at.z, v.heading); }
+    if (v) { v.alive = false; v.idle = 0; this.ride = null; this.seat = 0; this.cabin = null; this.net?.lost(v, by, how); this.person.place(at.x, Math.max(at.y, 0), at.z, v.heading); }
     this.events.push({ type: 'kill', pilot: p, by, how, pos: at.clone(), vel: v ? v.vel : p.flight.vel });
   }
 

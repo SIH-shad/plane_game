@@ -6,7 +6,7 @@ import { planTraffic, along, loopLength } from './traffic.js';
 
 const gap = (d) => d - SIZE * Math.round(d / SIZE);
 export const STEER = 75; // how hard a bomb can steer, in m/s
-export const G = 10, DEPTH = 34, PARTS = ['ENGINE', 'FUEL TANK', 'GUIDANCE BOX', 'NOSE CONE'], REACH = { full: 45, some: 95 }, AIR = { full: 110, some: 180 }, BOMB = { full: 38, some: 75, air: { full: 30, some: 60 } }, HULL = { ship: 34, boat: 4 }, DIAL = { el: [15, 80], v: [60, 400] };
+export const G = 10, DEPTH = 34, PARTS = ['ENGINE', 'FUEL TANK', 'GUIDANCE BOX', 'NOSE CONE'], REACH = { full: 45, some: 95 }, AIR = { full: 110, some: 180 }, BOMB = { full: 38, some: 75, air: { full: 30, some: 60 } }, HULL = { ship: 34, boat: 4, sub: 46 }, DIAL = { el: [15, 80], v: [60, 400] };
 // Places inside a base, in metres: x to the right, z backwards
 export const ROOM = { lift: [0, 14.8], racks: [8.6, 4.2, -0.2, -4.6].map((z) => [10.2, z]), cradle: [-4, 1.5], console: [0, -15.8], hallTop: 7, roomTop: 4.6 };
 export const at = (f, x, z) => { const s = Math.sin(f.heading), c = Math.cos(f.heading); return { x: f.x + c * x - s * z, z: f.z + s * x + c * z }; };
@@ -54,8 +54,9 @@ export class War {
   contacts() {
     const g = this.g, L = []; for (const t of this.targets) if (t.mover && t.alive) L.push({ key: `t${t.id}`, name: t.name, air: t.air, x: t.x, y: t.y, z: t.z, speed: t.speed, heading: t.heading, half: t.air ? 0 : 33, t });
     for (const p of g.pilots) if (p.bot && p.alive) { const f = p.flight; L.push({ key: `b${p.id}`, name: p.name, air: true, x: f.pos.x, y: f.pos.y, z: f.pos.z, speed: Math.hypot(f.vel.x, f.vel.z), heading: Math.atan2(f.vel.x, -f.vel.z), half: 0, bot: p }); }
-    for (const o of g.others.values()) { const v = o.ride; if (!v || o.seat || !o.seen || !v.alive || v.spec.land) continue; const air = !!v.spec.plane, speed = Math.hypot(v.vel.x, v.vel.z); if (air ? v.flight.landed : speed < 1.5) continue; if (v.kind === 'bomber' && !(o.flags & 16384)) continue; // stealth: only visible with its doors open
+    for (const o of g.others.values()) { const v = o.ride; if (!v || o.seat || !o.seen || !v.alive || v.spec.land || v.spec.sub) continue; const air = !!v.spec.plane, speed = Math.hypot(v.vel.x, v.vel.z); if (air ? v.flight.landed : speed < 1.5) continue; if (v.kind === 'bomber' && !(o.flags & 16384)) continue; // stealth: only visible with its doors open
       L.push({ key: `o${o.id}`, name: o.name, air, x: v.pos.x, y: v.pos.y, z: v.pos.z, speed, heading: speed > 1 ? Math.atan2(v.vel.x, -v.vel.z) : v.heading, half: HULL[v.kind] || 0, o, safe: this.g.harbour(v.pos, air) }); }
+    for (const v of g.vehicles) if (v.spec.sub && v !== g.boat && v.alive && v.pos.y > -6 && !v.docked) L.push({ key: `v${v.id}`, name: v.name, air: false, x: v.pos.x, y: 0, z: v.pos.z, speed: Math.abs(v.u), heading: v.heading, half: HULL.sub, boat: v, safe: g.harbour(v.pos, false) }); // a submarine on radar: only when it is up
     return L;
   }
   // Seconds until something reaches a point on its way, and the nearest point of its way to (x, z)
@@ -109,7 +110,7 @@ export class War {
     let hit = null; const mark = (name, dmg, kill) => { if (!hit || (kill && !hit.kill)) hit = { name, kill }; };
     for (const t of this.targets) { if (t.mover || !t.alive || p.y > t.y + 60) continue; const d = Math.hypot(gap(t.x - p.x), gap(t.z - p.z)); if (d >= ground.some) continue; const dmg = d < ground.full ? 100 : 50; mark(t.name, dmg, t.hp <= dmg); this.strike(t, dmg); }
     for (const c of this.contacts()) { let d; const dx = gap(p.x - c.x), dz = gap(p.z - c.z), R = c.air ? air : ground; if (c.air) d = Math.hypot(dx, p.y - c.y, dz); else { if (p.y > 45) continue; const S = Math.sin(c.heading), C = Math.cos(c.heading), a = dx * S - dz * C, b = dx * C + dz * S; d = Math.hypot(Math.max(0, Math.abs(a) - c.half), b); }
-      if (d >= R.some || c.safe) continue; const dmg = d < R.full ? 100 : 50; if (c.t) { mark(c.name, dmg, c.t.hp <= dmg); this.strike(c.t, dmg); } else if (c.bot) { mark(c.name, dmg, c.bot.hp <= dmg); this.g.wound(c.bot, dmg, p); } else { mark(c.name, dmg, (c.o.hp ?? 100) <= dmg); this.g.net.say({ k: 'blast', to: c.o.id, dmg }); } }
+      if (d >= R.some || c.safe) continue; const dmg = d < R.full ? 100 : 50; if (c.t) { mark(c.name, dmg, c.t.hp <= dmg); this.strike(c.t, dmg); } else if (c.bot) { mark(c.name, dmg, c.bot.hp <= dmg); this.g.wound(c.bot, dmg, p); } else if (c.boat) { mark(c.name, dmg, c.boat.hp <= dmg * 0.6); if (this.g.net) this.g.net.say({ k: 'sub', id: c.boat.id, hit: dmg * 0.6 }); else c.boat.hurt(dmg * 0.6); } else { mark(c.name, dmg, (c.o.hp ?? 100) <= dmg); this.g.net.say({ k: 'blast', to: c.o.id, dmg }); } }
     return hit;
   }
 

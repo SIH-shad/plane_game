@@ -8,7 +8,7 @@ precision highp float; precision highp int; precision highp sampler2DShadow;
 const vec3 SUN = ${v3(SUN)};       // the sun you see
 const vec3 LIGHT = ${v3(LIGHT)};   // where its light comes from: a little higher, so shadows are not endless
 const vec3 SUNLIGHT = vec3(1.30,.80,.44);
-uniform float uTime, uPx, uCut, uShadowOn;   // uPx: metres per pixel, per metre of distance
+uniform float uTime, uPx, uCut, uShadowOn, uDeep;   // uPx: metres per pixel, per metre of distance
 uniform sampler2D uNoise; uniform sampler2DShadow uShadow; uniform mat4 uSM;
 
 float hash(ivec2 c){ uvec2 q=uvec2(c)*uvec2(1597334677u,3812015801u); uint n=(q.x^q.y)*1597334677u; n^=n>>15; n*=2246822519u; return float(n>>8)/16777216.; }
@@ -30,7 +30,13 @@ vec3 skyBase(vec3 d){
   return c+vec3(.95,.52,.20)*pow(g,14.)*.34+vec3(1.,.74,.40)*pow(g,160.)*.55;
 }
 vec3 haze(vec3 d){ return mix(skyBase(vec3(d.x,.05,d.z)),vec3(.60,.50,.70),.30); }
-vec3 fog(vec3 c, vec3 d, float dist){ float f=1.-exp(-pow(dist/6200.,1.5)); return mix(c,haze(d),clamp(f,0.,1.)); }
+// ---- under the sea ---- red light dies first, then green; blue goes deepest
+vec3 seaLight(float y){ return vec3(.36,.80,.90)*exp(min(y,0.)*vec3(.062,.0165,.0125))+vec3(.012,.030,.042); }
+vec3 waterBack(vec3 d){ vec3 b=vec3(.15,.40,.50); b*=mix(.42,1.55,smoothstep(-.75,.95,d.y)); float s=max(dot(d,normalize(vec3(SUN.x,.95,SUN.z))),0.); return (b+vec3(.55,.50,.34)*pow(s,7.)*.55)*seaLight(cameraPosition.y)*1.15; }
+vec3 seaFade(vec3 c, vec3 d, float dist){ vec3 T=exp(-dist*vec3(.020,.0070,.0066)); return c*T+waterBack(d)*(1.-T); }
+vec3 seaIn(vec3 c, vec3 d, float dist){ float y=cameraPosition.y+d.y*dist; vec3 lamp=vec3(.50,.60,.58)*exp(-dist*.013)*smoothstep(-6.,60.,-cameraPosition.y); return seaFade(c*(seaLight(y)*1.55+lamp),d,dist); }
+float ripple(vec2 p){ float a=tn(p/11.+uTime*.018).b, b=tn(p/8.3-uTime*.023+.4).b; return pow(max(1.-abs(a-b)*3.6,0.),4.); } // light dancing on whatever lies under shallow water
+vec3 fog(vec3 c, vec3 d, float dist){ if(uDeep>.5) return seaIn(c,d,dist); float f=1.-exp(-pow(dist/6200.,1.5)); return mix(c,haze(d),clamp(f,0.,1.)); }
 
 // ---- light ----
 #ifndef VERTEX
@@ -43,7 +49,7 @@ float shadowAt(vec3 w, vec3 n){
 vec3 skylight(vec3 n){ vec3 a=mix(vec3(.38,.29,.31),vec3(.50,.47,.68),n.y*.5+.5); return a+vec3(.20,.11,.03)*max(dot(n,normalize(vec3(SUN.x,0.,SUN.z))),0.); }
 vec3 lightOn(vec3 n, float sun){ float d=dot(n,LIGHT); return skylight(n)+SUNLIGHT*(max(d,0.)+.06*max(d+.4,0.))*sun; }
 // Reflection of sky and sun in something shiny. V points away from the camera.
-vec3 shine(vec3 n, vec3 V, float rough, float f0, float sun){
+vec3 shine(vec3 n, vec3 V, float rough, float f0, float sun){ if(uDeep>.5) return SUNLIGHT*pow(max(dot(reflect(V,n),vec3(0.,1.,0.)),0.),12.)*(1.-rough)*.35;
   vec3 R=reflect(V,n); float fr=f0+(max(1.-rough,f0)-f0)*pow(1.-max(dot(n,-V),0.),5.); vec3 E=skyBase(normalize(vec3(R.x,max(R.y,.03),R.z))); E=mix(vec3(.30,.24,.24),E,smoothstep(-.25,.08,R.y));
   float s=max(dot(R,LIGHT),0.); return E*fr*(1.-rough*.75)+SUNLIGHT*(pow(s,mix(420.,10.,sqrt(rough)))*mix(2.6,.12,sqrt(rough)))*sun*(.3+f0*2.); }
 `;

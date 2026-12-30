@@ -2,7 +2,7 @@
 
 A smooth 3D open world that runs in the browser. Walk, swim, drive, sail and fly around autumn islands at sunset, alone or with up to 20 friends in one shared world.
 
-**Version 0.7.2**: runs much smoother. New in 0.7.1: boosters that come home. Place the little engines, write the landing code, and set the first stage down on its pad. The space centre has real rockets, real orbits and the real Earth.
+**Version 0.8**: a submarine you can walk through, sail and dive, with real physics, sonar, a periscope, torpedoes, a sea chart, room for a whole crew, and twelve lessons that teach you to run it.
 
 **Play:** <https://sih-shad.github.io/plane_game/>
 
@@ -14,11 +14,12 @@ A smooth 3D open world that runs in the browser. Walk, swim, drive, sail and fly
 
 ## Playing together
 
-- Everyone shares the same 122 vehicles. If a friend takes the ship, it is gone from the port for everyone.
+- Everyone shares the same 124 vehicles. If a friend takes the ship, it is gone from the port for everyone.
 - Get in next to a friend: cars, jeeps and speedboats have 4 seats, mini planes, helicopters and bombers have 2. On the ship, walk around on deck while someone sails it.
 - **Dogfights:** friends in jets and helicopters in the air can shoot each other and bombers down. People on foot, in cars, boats or mini planes cannot be shot.
 - **Races:** sit in any vehicle, open the menu (P) and choose **Start a race**. Set a marker on the map first to choose the finish. Friends in the same kind of vehicle press J to join.
 - **Missiles:** friends in the same base build one missile together, each carrying a part. Everyone sees the launch and where it lands. Missiles and bombs can hit friends who are flying a plane or sailing a ship or boat. People on foot, cars and anything parked are always safe, and so is everyone within about 700 m of an airport or 450 m of a port.
+- **Submarine:** friends go aboard and walk around while you sail. One steers, and everyone else can listen, aim, fire or give orders at any panel. If the one at the helm drops out, a friend on board keeps the boat going.
 - **Space:** there is one launch pad, one space clock and one sky for everyone. Friends see your countdown and can press J to watch.
 - Wrecks return to their airport or town after two and a half minutes. Vehicles left alone for eight minutes go home too.
 - **Private world:** add a name to the link, such as `https://sih-shad.github.io/plane_game/#our-gang`. Only people with that link meet there.
@@ -91,6 +92,43 @@ Simplified: the Earth is a perfect ball, the Sun and Moon do not pull, and the r
 
 Space time runs with real time. Speed it up to × 1,000, and it slows down by itself when an engine starts. The free server forgets everything when it sleeps, so every player's browser keeps a copy of the sky and gives it back.
 
+## Submarine
+
+Open the menu (P) and choose **Go to the submarine**. Walk along the quay to the boat and press E to climb in. Press G for all panels, the plan of the boat and the lessons.
+
+It has 12 rooms on two decks. Upper deck: officers, sonar room, control room, captain and radio, mess and galley, engine room, motor room. Lower deck: torpedo room, crew bunks, and the battery, pump and store rooms. All screens in the rooms are live, and you can work at them.
+
+### Your first trip
+
+1. In the control room, sit at the helm (E).
+2. Hold W for speed. Steer with A and D. The harbour channel is about 15 m deep, so stay on the surface until **Under you** shows 40 m or more.
+3. Hold X to go deeper, Space to come up. The crew opens the tanks, trims the boat and stays 10 m above the bottom.
+4. At 18 m press V and look round through the periscope. Click a ship to get its name, course and distance.
+5. Press F to fill a tube with water, and F again to fire. The torpedo course is worked out for you, or do it yourself on the **Fire** page.
+
+| Key | What it does | Phone |
+|---|---|---|
+| W, S | Speed up, slow down, reverse | Left thumb |
+| A, D | Rudder | Left thumb |
+| Space, X | Up, down | UP, DOWN |
+| G | All panels | PANEL |
+| V | Periscope (wheel zooms, click names a ship) | SCOPE, ZOOM, NAME |
+| T | Next target | Sonar page |
+| F | Flood a tube, then fire | FIRE |
+| Q | Ping: exact distances, but everyone hears you | Sonar page |
+| E | Use, climb, leave the helm | DO IT, LEAVE |
+| C | Camera | CAM |
+
+### The lessons
+
+Each lesson explains one idea, shows the formula with the numbers of your own boat, and checks by itself that you did it: know your boat, leave the harbour, dive, fly through the water, stand still, do it yourself, look without being seen, listen, how far away is it, aim ahead, pressure, breathe.
+
+### How real is it?
+
+Weight and push of the water are real forces in newtons on 6,000 tonnes (Archimedes). The ballast tanks follow Boyle's law, so blowing them at 100 m takes eleven times the air. The planes lift like wings, with speed squared. Deep water squeezes the hull and makes the boat heavier. Power grows with the cube of speed. Sound gets weaker with distance, a cold layer at 75 m hides you, and you are deaf behind your own propeller. From sound alone you only get a direction. Turn and sail on, and the distance follows. The hull is safe to 250 m and breaks below 300 m.
+
+Smaller than real on purpose: the battery (about a sixth), and the time it takes to fill tanks and load torpedoes. Hits are simplified: one torpedo sinks a drone ship.
+
 ## Missile bases
 
 There are four, hidden in the jungle between the hills and marked with a rocket on the map. Each has two helicopters on top.
@@ -127,6 +165,7 @@ Within 45 m the target is destroyed, within 95 m it is damaged. Targets come bac
 - A space centre with a launch pad, a landing pad, an assembly hall, a control room and three big antennas
 - 11 towns with streets, shops, flats, houses, market stalls and three rooftop helipads each. 7 of them have a port with speedboats, a ship and a float plane
 - Roads and bridges that join them, and 28 petrol stations
+- 2 submarines, each at its own quay, a sea down to 350 m deep, whales and fish
 - Rivers, sea, beaches, forests and mountains you can swim in, drive over and climb
 
 The world is 16 km across and wraps round, so you never reach an edge.
@@ -242,6 +281,12 @@ src/render/post.js      shadows, glow, sun rays, quality levels
 src/render/tune.js      picks the picture quality that stays smooth
 src/render/space.js     the Earth from space, stars, chase camera
 src/ui/                 HUD, map, launch desk, rocket computer, cockpit, text
+src/sim/sub.js          the submarine: tanks, planes, battery, air, torpedoes
+src/sim/sonar.js        what you hear, and how a distance is found
+src/sim/boat.js         rooms, ladders and work places inside it
+src/sim/lessons.js      the twelve lessons
+src/render/deep.js      under water: light, bubbles, fish, whales
+src/ui/sub.js           the submarine's panels
 tests/                  "npm test" flies, drives, sails and swims by itself
 ```
 
@@ -260,10 +305,11 @@ After changing anything in the world, run `npm run build`. It also refreshes the
 - [x] 0.7 Space centre: build and program rockets, real orbits, satellites you can move
 - [x] 0.7.1 Boosters that fly home and land, with your own code
 - [x] 0.7.2 Smoother: about half the drawing work, automatic picture quality, FPS display
-- [ ] 0.8 Satellites at work: GPS in cars, planes and missiles, radar that sees further
-- [ ] 0.9 A home for everyone, invites, and a database that remembers
-- [ ] 0.10 The big ship: pool, kitchen, fishing, cabins, table tennis
-- [ ] 0.11 People and traffic in the towns
+- [x] 0.8 Submarine: 12 rooms, real diving, sonar, periscope, torpedoes, lessons
+- [ ] 0.9 Satellites at work: GPS in cars, planes and missiles, radar that sees further
+- [ ] 0.10 A home for everyone, invites, and a database that remembers
+- [ ] 0.11 The big ship: pool, kitchen, fishing, cabins, table tennis
+- [ ] 0.12 People and traffic in the towns
 
 ## Credits
 
