@@ -39,7 +39,7 @@ export class Hud {
     const { c, w, h } = this, { game, view, input } = s, me = game.player, fly = game.flying, f = me.flight, air = game.airborne, ride = game.ride; this.zones = [];
     c.clearRect(0, 0, w, h);
     this.hitMark = Math.max(0, this.hitMark - dt); this.hurt = Math.max(0, this.hurt - dt);
-    if (s.screen === 'title') return this.#title(s);
+    if (s.screen === 'apollo') { const A = s.apollo; if (input.touch && A?.M?.place === 'walk' && !A.book.shown) { const j = input.thumb; if (j) { ring(c, j.x0, j.y0, 26, 'rgba(255,247,234,.6)'); disc(c, j.x, j.y, 9, 'rgba(255,247,234,.7)'); } else { ring(c, 52, h - 60, 26, 'rgba(255,247,234,.35)'); text(c, 'MOVE', 52, h - 63, 'rgba(255,247,234,.6)', 1, 0.5); } } return; } if (s.screen === 'title') return this.#title(s);
     if (s.screen === 'map') return this.chart.full(c, w, h, game, s.way, input.touch, (...a) => this.#button(...a));
     if (s.screen === 'desk') return this.desk.draw(c, w, h, s, (...a) => this.#button(...a), this.zones);
     if (s.screen === 'space') return this.#globe(s);
@@ -285,7 +285,7 @@ export class Hud {
   #title(s) {
     const { c, w, h } = this, big = w > 400 ? 6 : 4, y = h * 0.13;
     text(c, 'PLANE GAME', w / 2, y, W, big, 0.5, INK);
-    const F = s.finder, up = F.state === 'up', show = F.state !== 'off' && F.state !== 'old', B = [...(show ? [['online', up ? `PLAY ONLINE  ${F.players}/${F.max}` : 'PLAY ONLINE', true]] : []), ['explore', show ? 'EXPLORE ALONE' : 'EXPLORE THE WORLD', !show], ['dogfight', show ? 'DOGFIGHT BOTS' : 'DOGFIGHT', false]];
+    const F = s.finder, up = F.state === 'up', show = F.state !== 'off' && F.state !== 'old', B = [...(show ? [['online', up ? `PLAY ONLINE  ${F.players}/${F.max}` : 'PLAY ONLINE', true]] : []), ['explore', show ? 'EXPLORE ALONE' : 'EXPLORE THE WORLD', !show], ['dogfight', show ? 'DOGFIGHT BOTS' : 'DOGFIGHT', false], ['apollo', 'APOLLO 11', false]];
     const by = Math.round(y + big * 7 + 14), bw = 124, wide = w > B.length * (bw + 8); B.forEach(([id, l, hot], i) => this.#button(id, wide ? w / 2 - (B.length * (bw + 8) - 8) / 2 + i * (bw + 8) : w / 2 - bw / 2, by + (wide ? 0 : i * 26), bw, 22, l, hot)); if (F.state === 'looking') text(c, 'WAKING THE ONLINE SERVER...', w / 2, by + (wide ? 28 : B.length * 26 + 3), W, 1, 0.5, INK);
     const K = s.input.touch ? [['LEFT THUMB', 'MOVE AND STEER'], ['RIGHT SIDE', 'LOOK AROUND'], ['BUTTONS', 'CHANGE WITH WHAT YOU DRIVE']] : [['WASD OR ARROWS', 'WALK, DRIVE, SAIL, FLY'], ['MOUSE', 'LOOK, OR STEER A PLANE'], ['E', 'GET IN AND OUT'], ['SHIFT', 'RUN, BOOST'], ['SPACE', 'JUMP, HANDBRAKE, GUNS'], ['M', 'MAP'], ['L', 'LAND A PLANE'], ['SPACE, X', 'HELICOPTER UP, DOWN'], ['F', 'ROCKETS, MISSILES, BOMBS'], ['B', 'PARACHUTE OUT'], ['C', 'CHANGE CAMERA'], ['P', 'PAUSE AND SETTINGS'], ...(show ? [['ENTER, TAB', 'CHAT, PLAYERS']] : [])];
     // Two columns of controls on wide screens, one on phones held upright
@@ -296,7 +296,7 @@ export class Hud {
 
   #menu(s) {
     const { c, w, h } = this, o = s.options, g = s.game; c.fillStyle = 'rgba(27,21,48,.72)'; c.fillRect(0, 0, w, h);
-    const on = !!g.net, rows = [['resume', 'KEEP GOING', 1], ['openmap', 'MAP'], ...(on ? [['players', 'PLAYERS'], ['race', s.way ? 'RACE TO MY MARKER' : 'START A RACE'], ['invite', s.copied ? 'LINK COPIED' : 'COPY THE LINK FOR FRIENDS']] : []), ...(g.mode === 'explore' && !on ? [['hunted', `ENEMY JETS  ${g.hunted ? 'ON' : 'OFF'}`]] : []), ['rescue', 'GO TO THE NEAREST AIRPORT'], ['tosub', 'GO TO THE SUBMARINE'], ['style', `FLYING  ${o.easy ? 'EASY' : 'PRO (FULL LOOPS AND ROLLS)'}`], ['invert', `UP MEANS  ${o.invert ? 'NOSE DOWN' : 'NOSE UP'}`], ['quality', `PICTURE QUALITY  ${LEVELS[o.quality - 1]?.name || `AUTO (${s.level?.name || ''})`}`], ['fps', `SHOW FPS  ${o.fps ? 'ON' : 'OFF'}`], ['sound', `SOUND  ${o.sound ? 'ON' : 'OFF'}`], ...(on ? [['quit', 'LEAVE THE ONLINE WORLD']] : [])];
+    const on = !!g.net, rows = [['resume', 'KEEP GOING', 1], ['openmap', 'MAP'], ...(on ? [['players', 'PLAYERS'], ['race', s.way ? 'RACE TO MY MARKER' : 'START A RACE'], ['invite', s.copied ? 'LINK COPIED' : 'COPY THE LINK FOR FRIENDS']] : []), ...(g.mode === 'explore' && !on ? [['hunted', `ENEMY JETS  ${g.hunted ? 'ON' : 'OFF'}`]] : []), ['rescue', 'GO TO THE NEAREST AIRPORT'], ['tosub', 'GO TO THE SUBMARINE'], ['apollo', 'APOLLO 11: FLY TO THE MOON'], ['style', `FLYING  ${o.easy ? 'EASY' : 'PRO (FULL LOOPS AND ROLLS)'}`], ['invert', `UP MEANS  ${o.invert ? 'NOSE DOWN' : 'NOSE UP'}`], ['quality', `PICTURE QUALITY  ${LEVELS[o.quality - 1]?.name || `AUTO (${s.level?.name || ''})`}`], ['fps', `SHOW FPS  ${o.fps ? 'ON' : 'OFF'}`], ['sound', `SOUND  ${o.sound ? 'ON' : 'OFF'}`], ...(on ? [['quit', 'LEAVE THE ONLINE WORLD']] : [])];
     const gapY = Math.min(23, (h - 50) / rows.length), y = Math.round((h - rows.length * gapY) / 2 + 12); text(c, on ? 'MENU' : 'PAUSED', w / 2, y - 22, W, 2, 0.5, INK); rows.forEach(([id, l, hot], i) => this.#button(id, w / 2 - 108, y + i * gapY, 216, gapY - 4, l, hot));
   }
 

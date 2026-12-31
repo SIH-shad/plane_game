@@ -33,6 +33,7 @@ export class Sound {
   // The ping: a pure tone that rings for a long time, and later its echo
   ping(far = 0) { const a = this.ctx; if (!a) return; const one = (at, vol) => { const t = a.currentTime + at, o = a.createOscillator(), g = a.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(1480, t); o.frequency.exponentialRampToValueAtTime(1390, t + 1.8); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2); o.connect(g).connect(this.out); o.start(t); o.stop(t + 2.3); }; one(0, 0.24); if (far) one(Math.min(6, far * 2 / 1500), 0.05); }
   #groan(k) { const a = this.ctx, t = a.currentTime, o = a.createOscillator(), g = a.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(70 + Math.random() * 60, t); o.frequency.linearRampToValueAtTime(38 + Math.random() * 30, t + 0.9); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.05 + k * 0.09, t + 0.15); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1); const l = a.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = 420; o.connect(l).connect(g).connect(this.out); o.start(t); o.stop(t + 1.2); }
+  beep(f, len, vol, at) { if (this.on) this.#beep(f, len, vol, at); }
   tick(go) { this.#beep(go ? 988 : 494, go ? 0.35 : 0.14, 0.08); }
   events(list, me) {
     if (!this.ctx) return;

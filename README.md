@@ -2,7 +2,7 @@
 
 A smooth 3D open world that runs in the browser. Walk, swim, drive, sail and fly around autumn islands at sunset, alone or with up to 20 friends in one shared world.
 
-**Version 0.8**: a submarine you can walk through, sail and dive, with real physics, sonar, a periscope, torpedoes, a sea chart, room for a whole crew, and twelve lessons that teach you to run it.
+**Version 0.9**: Apollo 11, part 1. Walk to the Saturn V, climb into Columbia, launch, reach orbit and leave for the Moon, with NASA's real numbers, ten maths lessons, a lab where you change the rocket, and ten failures that were real or trained for.
 
 **Play:** <https://sih-shad.github.io/plane_game/>
 
@@ -128,6 +128,63 @@ Each lesson explains one idea, shows the formula with the numbers of your own bo
 Weight and push of the water are real forces in newtons on 6,000 tonnes (Archimedes). The ballast tanks follow Boyle's law, so blowing them at 100 m takes eleven times the air. The planes lift like wings, with speed squared. Deep water squeezes the hull and makes the boat heavier. Power grows with the cube of speed. Sound gets weaker with distance, a cold layer at 75 m hides you, and you are deaf behind your own propeller. From sound alone you only get a direction. Turn and sail on, and the distance follows. The hull is safe to 250 m and breaks below 300 m.
 
 Smaller than real on purpose: the battery (about a sixth), and the time it takes to fill tanks and load torpedoes. Hits are simplified: one torpedo sinks a drone ship.
+
+## Apollo 11
+
+Choose **Apollo 11** on the first screen, or **Apollo 11: fly to the Moon** in the pause menu. This is part 1 of 5: from the launch pad in Florida to the road to the Moon. It is a flight for one person for now, and it is best on a computer.
+
+### Your first flight
+
+1. Pick what can go wrong: **Nothing** (as in 1969), **Surprise**, or **I choose**.
+2. Press **Walk to the rocket**. Go to the lift in the red tower, press E, cross the arm and climb into Columbia. **Sit in the cabin now** skips the walk.
+3. Do the list. The next step stands at the top of the screen, and yellow rings show which switch to click. Click the step to turn your head there. Open the **Book** (G) to read why each step is needed.
+4. Say GO. **Skip to T − 20 seconds** saves you the wait.
+5. The Saturn V flies itself. Change the view with C. Do the steps that come up on the way.
+6. In orbit, ask Houston for the numbers, set up the computer and burn for the Moon. Time can run up to 10,000 times as fast.
+
+| Key | In the mission |
+| --- | --- |
+| WASD, mouse, Shift | Walk, look, run |
+| E | Lift and hatch |
+| Click | Press a switch |
+| Drag | Look around |
+| F or Enter | Do or show the next step |
+| V, N, 0 to 9 | Keys of the computer |
+| C | Cabin, outside, launch pad |
+| G | Open and close the book |
+| , and . | Slower and faster time |
+| W A S D, Q E | Steer by hand, after the guidance fails |
+
+To get away, click the handle at your left hand twice. In the first three minutes the escape tower pulls you off. Later you fall into the sea or fly to orbit with Columbia's own engine.
+
+### Learn the mathematics
+
+The **Maths** page has ten lessons, from "why does it lift off" to "half a metre a second decides where you pass the Moon". Each shows the formula, the same formula filled in with your numbers, sliders to change it, the result, and a task. During a flight it also shows the numbers of your own rocket.
+
+The **Lab** changes the rocket itself: engines, fuel, push, cargo, lean, direction, air and wind. It works out the whole launch again at once and compares it with 1969. **Fly this rocket** lets you fly it for real.
+
+### How real is it?
+
+Compared with NASA's own flight report, when nothing goes wrong:
+
+| | Your flight | 16 July 1969 |
+| --- | --- | --- |
+| First stage, centre engine off | 0:02:15, 44.0 km, 1,983 m/s | 0:02:15, 44.0 km, 1,979 m/s |
+| First stage empty | 0:02:42, 66.4 km, 2,782 m/s | 0:02:41, 66.1 km, 2,764 m/s |
+| Second stage, centre engine off | 0:07:41, 177.8 km, 5,758 m/s | 0:07:40, 180.2 km, 5,708 m/s |
+| In orbit | 0:11:33, 191.2 km, 7,791 m/s | 0:11:39, 191.1 km, 7,791 m/s |
+| On the way to the Moon | 2:49:51, 328.3 km, 10,839 m/s | 2:50:03, 320.9 km, 10,841 m/s |
+| Hardest push of the air | 34.8 kPa | 35.2 kPa |
+| Most g | 3.96 g | 3.94 g |
+| Engine on for the Moon | 2:44:07 | 2:44:16 |
+
+- **Real:** sizes, weights, fuel and engine push of each stage, gravity of the Earth (with its flattened shape), the Moon and the Sun, the turning Earth, the air, the times of all events, the switches and lamps that are used, the program numbers of the computer, and the positions of the Moon and Sun on that day (good to about 20 km).
+- **The way to orbit** is worked out again every second, with the same kind of steering law as in 1969. The path to the Moon is worked out from your own orbit. A mistake of one metre a second moves you by hundreds of kilometres at the Moon.
+- **Estimated:** how strongly the air brakes the rocket at each speed, and the exact table for leaning over. Both were fitted until the flight matched the report.
+- **Simplified:** 22 switches and the 19 keys of the computer work, out of several hundred controls, two crewmates can help you, and the computer answers the commands on your list and a few more, but it does not run the original 1969 program. The sky keeps the sunset colours of the game, although the real launch was in the morning.
+- **The failures** are real cases or things NASA trained for, such as the lightning that struck Apollo 12.
+
+Sources: NASA SP-4029 *Apollo by the Numbers*, *Saturn V Launch Vehicle Flight Evaluation Report AS-506*, and the *Apollo 11 Flight Journal*.
 
 ## Missile bases
 
@@ -287,6 +344,12 @@ src/sim/boat.js         rooms, ladders and work places inside it
 src/sim/lessons.js      the twelve lessons
 src/render/deep.js      under water: light, bubbles, fish, whales
 src/ui/sub.js           the submarine's panels
+src/apollo/heavens.js   Earth, Moon and Sun: where they are and how they pull
+src/apollo/saturn.js    the Saturn V: weights, engines, air, steering, getting away
+src/apollo/guide.js     the way to orbit and the burn for the Moon
+src/apollo/lessons.js   the ten maths lessons and the lab
+src/apollo/mission.js   the list, radio, failures and time
+src/apollo/             the rest: tower, rocket, cabin, computer, Moon, book
 tests/                  "npm test" flies, drives, sails and swims by itself
 ```
 
@@ -306,10 +369,15 @@ After changing anything in the world, run `npm run build`. It also refreshes the
 - [x] 0.7.1 Boosters that fly home and land, with your own code
 - [x] 0.7.2 Smoother: about half the drawing work, automatic picture quality, FPS display
 - [x] 0.8 Submarine: 12 rooms, real diving, sonar, periscope, torpedoes, lessons
-- [ ] 0.9 Satellites at work: GPS in cars, planes and missiles, radar that sees further
-- [ ] 0.10 A home for everyone, invites, and a database that remembers
-- [ ] 0.11 The big ship: pool, kitchen, fishing, cabins, table tennis
-- [ ] 0.12 People and traffic in the towns
+- [x] 0.9 Apollo 11, part 1: launch, Earth orbit, the burn for the Moon, maths lessons
+- [ ] 0.10 Apollo 11, part 2: dock with Eagle, correct the path, enter Moon orbit
+- [ ] 0.11 Apollo 11, part 3: land by hand, walk on the Moon, flag and rocks
+- [ ] 0.12 Apollo 11, part 4: lift off, meet Columbia, fly home, splash down
+- [ ] 0.13 Apollo 11, part 5: three friends as one crew
+- [ ] Satellites at work: GPS in cars, planes and missiles, radar that sees further
+- [ ] A home for everyone, invites, and a database that remembers
+- [ ] The big ship: pool, kitchen, fishing, cabins, table tennis
+- [ ] People and traffic in the towns
 
 ## Credits
 

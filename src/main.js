@@ -15,6 +15,7 @@ import { SpaceDesk, soft } from './ui/space.js';
 import { SubDesk } from './ui/sub.js';
 import { desks, solution, label } from './ui/deskpics.js';
 import { SPEC } from './sim/sub.js';
+import { Apollo } from './apollo/apollo.js';
 
 const $ = (id) => document.getElementById(id), scene3d = $('scene'), overlay = $('hud'), stage = $('stage');
 const save = (o) => { try { localStorage.setItem('plane_game', JSON.stringify(o)); } catch { /* private window */ } };
@@ -68,6 +69,8 @@ function boot() {
   // ---------- the submarine ----------
   const sub = new SubDesk($('sub'), { game, view, order: (o) => game.boatOrder(o), close: () => act.resume(), helm: () => takeHelm(), scope: () => lookOut(), note: (t, done) => { if (t) { say(t); s.lessonDone = true; } sound.tick(!!done); } });
   view.paint = (c, P, g, v) => desks(c, P, g, v);
+  // ---------- Apollo 11: a flight of its own ----------
+  let before = 'play'; const apollo = new Apollo({ view, input, sound, root: $('apollo'), hud: $('ahud'), area: overlay, away: () => { returnEye(); show(before); if (before === 'play') input.lock(); } }); s.apollo = apollo;
   function openBoat(tab) { if (!game.boat) return; show('boat'); sub.open(tab); }
   function takeHelm() { const v = game.boat; if (!v) return; if (game.ride === v) { act.resume(); return; } const w = v.seats?.[0]; if (net && w && w !== net.id) { sub.say(`${net.nameOf(w)} is at the helm`, true); return; } act.resume(); if (net) net.sit(v); else game.enter(v); }
   // Up with the periscope, and look
@@ -84,7 +87,7 @@ function boot() {
   const box = $('join'), told = $('told'), who = $('who'), log = $('log'), say_ = $('say'), lineIn = $('line'); let net = null;
   // Screens: title, play, pause, map. Only `play` moves the world and hides the mouse pointer.
   function show(screen) { s.screen = screen;
-    const play = screen === 'play'; input.menu = !play; input.map = screen === 'map' || screen === 'desk' || screen === 'space' || screen === 'boat'; if (screen !== 'space') leaveSpace(); if (screen !== 'boat' && sub.shown) { sub.hide(); view.lookOut = false; view.shift = [0, 0]; view.fresh = true; } if (screen !== 'play') stopWatch(); overlay.style.cursor = play ? 'none' : 'default'; log.style.display = play ? '' : 'none'; if (!play) { sound.hush(); input.free(); input.keys.clear(); input.held = {}; } }
+    const play = screen === 'play'; input.menu = !play; input.map = screen === 'map' || screen === 'desk' || screen === 'space' || screen === 'boat' || screen === 'apollo'; if (screen !== 'space') leaveSpace(); if (screen !== 'boat' && sub.shown) { sub.hide(); view.lookOut = false; view.shift = [0, 0]; view.fresh = true; } if (screen !== 'play') stopWatch(); overlay.style.cursor = play ? 'none' : 'default'; log.style.display = play ? '' : 'none'; if (!play) { sound.hush(); input.free(); input.keys.clear(); input.held = {}; } }
   function start(mode) { if (s.screen !== 'title') return; sound.start(); game.player.flight.easy = options.easy; if (mode === 'dogfight') { game.dogfight(); } else { game.explore(); game.hunted = !!options.hunted; } view.setMode('chase'); input.aim.x = input.aim.y = 0; input.eye.yaw = game.person.heading; input.eye.pitch = -0.14; show('play'); input.lock(); say(mode === 'dogfight' ? (input.touch ? 'Slide your left thumb to steer' : 'Move the mouse to steer') : 'Walk up to anything and get in'); }
   // ---------- playing with friends ----------
   COLORS.forEach((c, i) => { const r = document.createElement('input'); r.type = 'radio'; r.name = 'jacket'; r.value = i; r.style.background = c; r.checked = i === options.color; r.setAttribute('aria-label', `Colour ${i + 1}`); $('jackets').append(r); });
@@ -131,7 +134,7 @@ function boot() {
   const launch = () => { if (!desk.wrong) game.war.launch(desk.F, desk.set, desk.aim, desk.track); }, stopRide = () => { view.follow = null; view.fresh = true; };
   const rate = (k) => spaceOp({ o: 'rate', k });
   const swap = () => { const m = view.watch && game.space.find(view.watch); if (m && m !== game.space.trial && m.f?.back) view.home = !view.home; }, again = () => { const m = game.space.trial; if (m) { m.t0 = Date.now() + 1200; if (net) m.t0 = net.wall() + 1200; m.boomB = false; } };
-  const act = { boatpanel: () => openBoat(), boatfire: () => game.ride && fireNext(), boatscope: () => lookOut(), scopezoom: () => { view.zoom = view.zoom > 1 ? 1 : 2; }, mark: () => mark(), tosub: () => { game.mode = 'explore'; const at = game.body.pos, Q = world.places.subs, far = (q) => Math.hypot(gap(q.x - at.x), gap(q.z - at.z)), home = (i) => { const v = game.vehicles.filter((o) => o.spec.sub)[i]; return v.alive && Math.hypot(gap(v.pos.x - Q[i].x), gap(v.pos.z - Q[i].z)) < 60 ? 0 : 1e5; }; const i = [...Q.keys()].sort((a, b) => home(a) + far(Q[a]) - home(b) - far(Q[b]))[0]; game.toQuay(i); show('play'); input.lock(); }, swap, again, endwatch: () => endWatch(), launchwatch: () => { const m = toWatch(); if (m) watch(m.u); }, x1: () => rate(1), x10: () => rate(10), x100: () => rate(100), x1000: () => rate(1000), nexttarget: () => bombing() && nextTarget(), bombsight: () => { if (bombing()) { view.setMode(view.mode === 'top' ? 'chase' : 'top'); } }, launch, nothing: () => {}, stopride: stopRide, leavedesk: () => act.resume(), deskin: () => desk.zoom(1), deskout: () => desk.zoom(-1),
+  const act = { apollo: () => { before = s.screen === 'title' ? 'title' : 'play'; sound.start(); borrowEye(); show('apollo'); apollo.open(); }, boatpanel: () => openBoat(), boatfire: () => game.ride && fireNext(), boatscope: () => lookOut(), scopezoom: () => { view.zoom = view.zoom > 1 ? 1 : 2; }, mark: () => mark(), tosub: () => { game.mode = 'explore'; const at = game.body.pos, Q = world.places.subs, far = (q) => Math.hypot(gap(q.x - at.x), gap(q.z - at.z)), home = (i) => { const v = game.vehicles.filter((o) => o.spec.sub)[i]; return v.alive && Math.hypot(gap(v.pos.x - Q[i].x), gap(v.pos.z - Q[i].z)) < 60 ? 0 : 1e5; }; const i = [...Q.keys()].sort((a, b) => home(a) + far(Q[a]) - home(b) - far(Q[b]))[0]; game.toQuay(i); show('play'); input.lock(); }, swap, again, endwatch: () => endWatch(), launchwatch: () => { const m = toWatch(); if (m) watch(m.u); }, x1: () => rate(1), x10: () => rate(10), x100: () => rate(100), x1000: () => rate(1000), nexttarget: () => bombing() && nextTarget(), bombsight: () => { if (bombing()) { view.setMode(view.mode === 'top' ? 'chase' : 'top'); } }, launch, nothing: () => {}, stopride: stopRide, leavedesk: () => act.resume(), deskin: () => desk.zoom(1), deskout: () => desk.zoom(-1),
     explore: () => start('explore'), dogfight: () => start('dogfight'), resume: () => { show('play'); input.lock(); }, pause: () => s.screen === 'play' && show('pause'), camera: () => s.screen === 'play' && camera(), use: () => s.screen === 'play' && (view.follow ? stopRide() : view.watch ? endWatch() : use()),
     bail: () => { if (game.airborne) game.leave(); }, gear: () => { if (game.airborne && !game.seat && game.ride.kind !== 'heli') { const f = game.ride.flight; f.gearDown = !f.gearDown; s.autoGear = true; say(f.gearDown ? 'Landing: slowing down' : 'Flying on'); } },
     openmap: () => { if (s.screen === 'title') return; hud.chart.open(game, hud.w, hud.h); show('map'); }, closemap: () => { show('play'); input.lock(); }, zoomin: () => hud.chart.zoom(1, hud.w / 2, hud.h / 2, hud.w, hud.h), zoomout: () => hud.chart.zoom(-1, hud.w / 2, hud.h / 2, hud.w, hud.h), clearway: () => { s.way = null; },
@@ -142,10 +145,11 @@ function boot() {
     quality: () => { options.quality = (options.quality + 1) % (LEVELS.length + 1); resize(); }, fps: () => { options.fps = !options.fps; }, sound: () => { options.sound = !options.sound; sound.mute(!options.sound); },
   };
   input.on.zone = (id) => { if (id.startsWith('sat:')) { space.pick = id.slice(4); space.preview = null; space.draw(); return true; } if (id.startsWith('d:')) { desk.press(id.slice(2)); return true; } if (id.startsWith('visit:')) { const o = game.others.get(+id.slice(6)); if (o) { const near = game.visit(o); show('play'); input.lock(); say(near ? `You are with ${o.name}` : `${o.name} is out of reach. This is the airport nearest to them`); } return true; } if (id === 'up' || id === 'down' || !act[id]) return false; act[id](); save(options); return true; };
-  input.on.drag = (dx, dy) => (s.screen === 'space' || s.screen === 'boat' ? void (input.eye.yaw -= dx * 0.008, input.eye.pitch = Math.max(-1.3, Math.min(view.globe ? 1.3 : 0.25, input.eye.pitch - dy * 0.008))) : s.screen === 'desk' ? desk : hud.chart).drag(dx, dy); input.on.wheel = (d, x, y) => (s.screen === 'boat' ? 0 : s.screen === 'space' ? void (view.dist = Math.max(9, Math.min(180, view.dist * (d > 0 ? 0.87 : 1.15)))) : s.screen === 'desk' ? desk.zoom(d) : hud.chart.zoom(d, x, y, hud.w, hud.h)); input.on.tap = (x, y) => { if (s.screen === 'space' || s.screen === 'boat') return; if (s.screen === 'desk') return desk.tap(x, y); const p = hud.chart.world_(x, y, hud.w, hud.h); if (!bombing()) { s.way = p; return; } const q = hud.chart.world_(x + 8, y, hud.w, hud.h); choose(p, Math.abs(gap(q.x - p.x))); };
+  input.on.drag = (dx, dy) => (s.screen === 'apollo' ? apollo.drag(dx * s.k / (devicePixelRatio || 1), dy * s.k / (devicePixelRatio || 1)) : s.screen === 'space' || s.screen === 'boat' ? void (input.eye.yaw -= dx * 0.008, input.eye.pitch = Math.max(-1.3, Math.min(view.globe ? 1.3 : 0.25, input.eye.pitch - dy * 0.008))) : s.screen === 'desk' ? desk : hud.chart).drag(dx, dy); input.on.wheel = (d, x, y) => (s.screen === 'boat' || s.screen === 'apollo' ? 0 : s.screen === 'space' ? void (view.dist = Math.max(9, Math.min(180, view.dist * (d > 0 ? 0.87 : 1.15)))) : s.screen === 'desk' ? desk.zoom(d) : hud.chart.zoom(d, x, y, hud.w, hud.h)); input.on.tap = (x, y) => { if (s.screen === 'apollo') return apollo.tap(x, y, hud.w, hud.h); if (s.screen === 'space' || s.screen === 'boat') return; if (s.screen === 'desk') return desk.tap(x, y); const p = hud.chart.world_(x, y, hud.w, hud.h); if (!bombing()) { s.way = p; return; } const q = hud.chart.world_(x + 8, y, hud.w, hud.h); choose(p, Math.abs(gap(q.x - p.x))); };
   input.on.click = (b) => { if (s.screen === 'play' && view.scope) { if (b === 0) mark(); else view.zoom = view.zoom > 1 ? 1 : 2; return; } if (b === 0 && s.screen === 'play' && bombing() && !view.follow) { if (view.mode === 'top') choose(view.spot(0.5, 0.5), 60); else say('Press C for the bombsight, then click a spot'); } };
   input.on.poke = (x, y) => { if (s.screen === 'play' && bombing()) choose(view.spot(x / hud.w, y / hud.h), 90); };
   input.on.key = (c) => {
+    if (s.screen === 'apollo') return apollo.key(c);
     if (s.screen === 'title') { if (c === 'Enter' || c === 'Space') s.finder.state === 'up' ? askName() : start('explore'); return; }
     if (s.screen === 'map') { if (c === 'KeyM' || c === 'Escape' || c === 'KeyP') act.closemap(); return; }
     if (s.screen === 'space') { if (c === 'Escape' || c === 'KeyE') act.resume(); return; } if (view.watch && s.screen === 'play') { const k = /^(?:Digit|Numpad)([1-4])$/.exec(c); if (k) return view.watch === 'trial' ? undefined : rate(10 ** (k[1] - 1)); if (c === 'KeyB') return swap(); if (c === 'KeyR') return again(); if (c === 'KeyE' || c === 'Space' || c === 'Escape') return endWatch(); if (!['Enter', 'KeyN', 'KeyP'].includes(c)) return; }
@@ -157,12 +161,13 @@ function boot() {
     else if (c === 'Enter') openChat(); else if (c === 'Tab') act.players(); else if (c === 'KeyJ') { if (toWatch() && net?.race?.phase !== 'lobby') act.launchwatch(); else act.joinrace(); }
     else if (c === 'KeyE') use(); else if (c === 'KeyL') act.gear(); else if (c === 'KeyB') act.bail(); else if (c === 'KeyC') camera(); else if (c === 'KeyN') { act.sound(); save(options); say(options.sound ? 'Sound on' : 'Sound off'); } else if (c === 'KeyT' && bombing()) nextTarget(); else if (c === 'KeyT') { act.style(); save(options); say(options.easy ? 'Easy flying' : 'Pro flying: full loops and rolls'); }
   };
-  input.on.blur = () => { if (s.screen === 'play') show('pause'); };
+  input.on.blur = () => { if (s.screen === 'apollo') return apollo.blur(); if (s.screen === 'play') show('pause'); };
 
   // One frame. Kept separate from the timer so tests can step the game by hand.
   const IDLE = { x: 0, y: 0, yaw: 0, run: false, jump: false, boost: false, brake: false, gun: false, missile: false, lift: 0 };
   let eyeX = 0, eyeY = 0;
   function frame(dt) {
+    if (s.screen === 'apollo') { if (net) { net.frame(dt); Object.assign(game.input, IDLE, { yaw: game.input.yaw, brake: true }); Object.assign(game.player.input, IDLE); game.update(dt); game.events.length = 0; net.send(document.hidden); } apollo.frame(dt); hud.draw(s, dt); if (options.fps) hud.speed(s); return; }
     // In the bombsight the mouse looks around, and the keys fly
     const E = input.eye, inSight = bombing() && view.mode === 'top' && s.screen === 'play', pad = inSight && input.look; input.still = inSight; view.gazeTurn.x = inSight ? E.yaw - eyeX + (pad ? pad.x * dt * 0.8 : 0) : 0; view.gazeTurn.y = inSight ? E.pitch - eyeY + (pad ? pad.y * dt * 0.8 : 0) : 0; if (inSight) E.pitch = -0.14; eyeX = E.yaw; eyeY = E.pitch;
     if (bombing()) { if (s.way && !game.war.keep(s.way)) { s.way = null; say('Target gone. Choose another'); } game.war.pick = s.way; } else game.war.pick = null;
@@ -188,10 +193,10 @@ function boot() {
     if (!s.stop) requestAnimationFrame(loop);
     const gone = (now - last) / 1000 || 0.016; last = now; frame(Math.min(0.05, gone));
     // Every computer is different: pick the nicest picture that stays smooth. The big menus are not a fair test.
-    s.fps = tuner.fps; if (['map', 'desk', 'space', 'boat'].includes(s.screen) || view.watch) return; if (tuner.frame(gone) && !options.quality) { s.auto = options.auto = tuner.level; save(options); resize(); }
+    s.fps = tuner.fps; if (['map', 'desk', 'space', 'boat'].includes(s.screen) || view.watch || (s.screen === 'apollo' && (apollo.book.shown || !apollo.stage))) return; if (tuner.frame(gone) && !options.quality) { s.auto = options.auto = tuner.level; save(options); resize(); }
   }
   overlay.style.cursor = 'default'; input.menu = true; resize(); $('loading').remove(); requestAnimationFrame(loop);
-  window.planeGame = { desk, space, sub, openBoat, lookOut, fireNext, act, watch, openSpace, get net() { return net; }, s, frame, input, resize, stop() { s.stop = true; } };
+  window.planeGame = { apollo, desk, space, sub, openBoat, lookOut, fireNext, act, watch, openSpace, get net() { return net; }, s, frame, input, resize, stop() { s.stop = true; } };
 }
 
 // Let the "building" message appear before the heavy work starts.
