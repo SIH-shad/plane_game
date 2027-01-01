@@ -2,7 +2,7 @@
 
 A smooth 3D open world that runs in the browser. Walk, swim, drive, sail and fly around autumn islands at sunset, alone or with up to 20 friends in one shared world.
 
-**Version 0.10**: Apollo 11, part 2. Fly Columbia round and dock with Eagle by hand, correct your path, and burn behind the Moon into Moon orbit. There are 8 new maths lessons, 4 new failures, a map of the Moon where you change the burn yourself, and you can stop and go on with your flight later. The cabin also runs faster.
+**Version 0.10.1** (the switches in the cabin answer clicks again): Apollo 11, part 2. Fly Columbia round and dock with Eagle by hand, correct your path, and burn behind the Moon into Moon orbit. There are 8 new maths lessons, 4 new failures, a map of the Moon where you change the burn yourself, and you can stop and go on with your flight later. The cabin also runs faster.
 
 **Play:** <https://sih-shad.github.io/plane_game/>
 
