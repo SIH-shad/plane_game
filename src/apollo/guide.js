@@ -21,7 +21,7 @@ export class Guide {
   }
   once(k, fn) { if (!this.did.has(k)) { this.did.add(k); fn(); } }
   tick(dt) {
-    const f = this.f, T = f.T; if (f.capsule || f.phase === 'end') return; this.events(T); if (f.held) { f.want = f.q; f.wantW = [0, 0, 0]; this.aim = null; return; }
+    const f = this.f, T = f.T; if (f.capsule || f.phase === 'end') return; if (f.stage === 5) return this.columbia(dt); this.events(T); if (f.held) { f.want = f.q; f.wantW = [0, 0, 0]; this.aim = null; return; }
     if (f.stage === 1 || (f.stage === 2 && T < (this.start2 ?? 204))) this.lean(T); else if (f.phase === 's2' || f.phase === 's3' || f.phase === 'sps') this.climb(dt); else if (f.phase === 'tli') this.burn(); else if (f.phase !== 'end') this.cruise();
     if (f.lost_ && !f.manual) { this.drift = (this.drift || 0) + dt * 0.9 * D; f.want = qmul(f.want, [Math.cos(this.drift / 2), 0, Math.sin(this.drift / 2) * 0.6, Math.sin(this.drift / 2) * 0.8]); } else this.aim = f.want; // the platform in the ring has gone mad
     if (f.manual) { const k = (f.stage === 1 ? 1.5 : 2.2) * D; f.want = null; f.wantW = [f.stick[0] * k * 2.5, f.stick[1] * k, f.stick[2] * k]; }
@@ -57,11 +57,23 @@ export class Guide {
   }
   point(n, up, W) { const f = this.f; n = unit(n); f.want = facing(n, mul(sub(up, mul(n, dot(up, n))), -1)); f.wantW = W || [0, 0, 0]; } // heads towards the Earth
   cruise() { const f = this.f, up = unit(f.r), h = cross(f.r, f.v), go = unit(cross(h, up)), rate = len(h) / dot(f.r, f.r); this.point(go, up, turnV(conj(f.q), mul(unit(h), rate))); if (f.phase === 'orbit' && this.tli && f.T >= this.tli.T - 8) { f.note('Get ready: burn for the Moon', 'fire'); f.phase = 'tli'; this.busy = true; } }
+  // ---------- Columbia on her own ----------
+  columbia(dt) {
+    const f = this.f, N = f.next; if (f.leg === 'free') { const K = f.dock; if (f.auto) K.auto(f, dt); const s = f.stick, k = 1.6 * D; if (!f.auto && (s[0] || s[1] || s[2])) { const w = [s[0] * k, s[1] * k, s[2] * k], a = Math.hypot(...w), q = Math.sin(a * dt / 2) / a; K.hold = qmul(K.hold, [Math.cos(a * dt / 2), w[0] * q, w[1] * q, w[2] * q]); f.wantW = w; } else f.wantW = [0, 0, 0]; f.want = K.hold; this.aim = K.fit; return; }
+    if (f.leg !== 'pair') { f.want = null; f.wantW = [0, 0, 0]; this.aim = f.q; f.push = [0, 0, 0]; return; } f.push = [0, 0, 0]; f.wantW = [0, 0, 0];
+    if (N && (f.phase === 'burn' || N.point)) { const h = N.head || mul(unit(f.r), -1); f.want = facing(N.dir, sub(h, mul(N.dir, dot(h, N.dir)))); }
+    else if (this.att === 'ptc') { const n = unit(cross(moon(f.t), moon(f.t, true).v)), a = 0.3 * D * f.t, x = unit(cross(n, [1, 0, 0])), y = cross(n, x); f.want = facing(n, add(mul(x, Math.cos(a)), y, Math.sin(a))); f.wantW = [0.3 * D, 0, 0]; } // three turns an hour, so that the Sun warms every side
+    else if (this.att === 'orb') { const m = moon(f.t, true), r = sub(f.r, m.p), v = sub(f.v, m.v), h = cross(r, v); this.point(cross(unit(h), unit(r)), unit(r), null); f.wantW = turnV(conj(f.q), mul(h, 1 / dot(r, r))); }
+    else f.want = f.hold; this.aim = f.want; if (!N) return;
+    if (f.phase === 'coast' && N.go && f.T >= N.T) { f.phase = 'burn'; f.sps = 1; N.got = 0; N.on = f.T; N.r0 = f.r; f.note('Engine on', 'fire'); return; }
+    if (f.phase === 'burn') { const a = f.th / f.M; N.got += a * dt; this.toGo = N.dv - N.got; if (f.runSps && N.got > N.dv && !N.ran) { N.ran = true; f.note('The engine does not stop!', 'bad'); } if ((N.got + a * dt / 2 >= N.dv && !f.runSps) || f.m.sps <= 0) this.stopSps(); }
+  }
+  stopSps(hand) { const f = this.f, N = f.next; f.sps = 0; if (f.phase !== 'burn') return; f.phase = 'coast'; f.hold = f.q.slice(); N.off = f.T; f.last = N; f.next = null; f.note(hand ? 'Engine off by hand' : f.m.sps <= 0 ? 'Out of fuel' : 'Engine off, on time', hand ? 'cut' : 'good'); }
   // ---------- the burn for the Moon ----------
   burn() {
     const f = this.f, P = this.tli, up = unit(f.r); if (f.T >= P.T) this.once('ign4', () => { if (f.deadJ2) { f.note('Third stage does not start again', 'bad'); f.phase = 'orbit'; this.tli = null; this.busy = false; return; } f.burns = 2; f.fire3 = true; f.note('Engine on: to the Moon', 'fire'); }); if (f.phase !== 'tli') return; const v = unit(f.v), side = unit(cross(f.r, f.v)); this.point(add(mul(v, Math.cos(P.yaw)), side, Math.sin(P.yaw)), up); const E = dot(f.v, f.v) / 2 - MU / len(f.r), a = f.th / f.M, V = len(f.v); this.toGo = Math.sqrt(2 * (P.E + MU / len(f.r))) - V; if (f.j3 > 0.5 && E + V * a * 0.28 >= P.E && !f.runaway) this.done(); else if (this.did.has('ign4') && (f.m.s3lox <= 0 || f.m.s3fuel <= 0)) this.done('Out of fuel');
   }
-  done(why) { const f = this.f; if (f.phase !== 'tli') return; f.fire3 = false; f.phase = 'coast'; this.busy = false; this.tliT = f.T; f.note(why || 'Engine off. You are on the way to the Moon', why ? 'bad' : 'good'); }
+  done(why) { const f = this.f; if (f.phase !== 'tli') return; f.fire3 = false; f.phase = 'coast'; this.busy = false; this.tliT = f.T; f.leg = 'ride'; f.note(why || 'Engine off. You are on the way to the Moon', why ? 'bad' : 'good'); }
 }
 
 // ---------- where will it take me? ----------

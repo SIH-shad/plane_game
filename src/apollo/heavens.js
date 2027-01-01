@@ -45,7 +45,7 @@ export function pull(r, t) {
   const M = moon(t); for (const [P, mu] of [[M, MU_MOON], [sunP, MU_SUN]]) { const x = P[0] - r[0], y = P[1] - r[1], z = P[2] - r[2], d3 = (x * x + y * y + z * z) ** 1.5, p3 = (P[0] * P[0] + P[1] * P[1] + P[2] * P[2]) ** 1.5; a[0] += mu * (x / d3 - P[0] / p3); a[1] += mu * (y / d3 - P[1] / p3); a[2] += mu * (z / d3 - P[2] / p3); } return a;
 }
 // Free flight with the engines off. Small steps where gravity changes quickly, long ones far out.
-export const stride = (r, t) => { const R = len(r), M = moon(t), m = Math.hypot(r[0] - M[0], r[1] - M[1], r[2] - M[2]); return clamp(Math.min(Math.sqrt(R * R * R / MU), Math.sqrt(m * m * m / MU_MOON)) * 0.055, 2, 1800); };
+export const stride = (r, t) => { const R = len(r), M = moon(t), m = Math.hypot(r[0] - M[0], r[1] - M[1], r[2] - M[2]); return clamp(Math.min(Math.sqrt(R * R * R / MU), Math.sqrt(m * m * m / MU_MOON)) * 0.036, 2, 1800); };
 export function leap(r, v, t, h) { // Runge-Kutta, fourth order
   const a1 = pull(r, t), r2 = add(r, v, h / 2), v2 = add(v, a1, h / 2), a2 = pull(r2, t + h / 2), r3 = add(r, v2, h / 2), v3 = add(v, a2, h / 2), a3 = pull(r3, t + h / 2), r4 = add(r, v3, h), v4 = add(v, a3, h), a4 = pull(r4, t + h), k = h / 6;
   return { r: [r[0] + k * (v[0] + 2 * v2[0] + 2 * v3[0] + v4[0]), r[1] + k * (v[1] + 2 * v2[1] + 2 * v3[1] + v4[1]), r[2] + k * (v[2] + 2 * v2[2] + 2 * v3[2] + v4[2])], v: [v[0] + k * (a1[0] + 2 * a2[0] + 2 * a3[0] + a4[0]), v[1] + k * (a1[1] + 2 * a2[1] + 2 * a3[1] + a4[1]), v[2] + k * (a1[2] + 2 * a2[2] + 2 * a3[2] + a4[2])] };

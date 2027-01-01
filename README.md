@@ -2,7 +2,7 @@
 
 A smooth 3D open world that runs in the browser. Walk, swim, drive, sail and fly around autumn islands at sunset, alone or with up to 20 friends in one shared world.
 
-**Version 0.9**: Apollo 11, part 1. Walk to the Saturn V, climb into Columbia, launch, reach orbit and leave for the Moon, with NASA's real numbers, ten maths lessons, a lab where you change the rocket, and ten failures that were real or trained for.
+**Version 0.10**: Apollo 11, part 2. Fly Columbia round and dock with Eagle by hand, correct your path, and burn behind the Moon into Moon orbit. There are 8 new maths lessons, 4 new failures, a map of the Moon where you change the burn yourself, and you can stop and go on with your flight later. The cabin also runs faster.
 
 **Play:** <https://sih-shad.github.io/plane_game/>
 
@@ -131,7 +131,7 @@ Smaller than real on purpose: the battery (about a sixth), and the time it takes
 
 ## Apollo 11
 
-Choose **Apollo 11** on the first screen, or **Apollo 11: fly to the Moon** in the pause menu. This is part 1 of 5: from the launch pad in Florida to the road to the Moon. It is a flight for one person for now, and it is best on a computer.
+Choose **Apollo 11** on the first screen, or **Apollo 11: fly to the Moon** in the pause menu. Parts 1 and 2 of 5 are ready: from the launch pad in Florida to an orbit round the Moon. It is a flight for one person for now, and it is best on a computer.
 
 ### Your first flight
 
@@ -157,9 +157,31 @@ Choose **Apollo 11** on the first screen, or **Apollo 11: fly to the Moon** in t
 
 To get away, click the handle at your left hand twice. In the first three minutes the escape tower pulls you off. Later you fall into the sea or fly to orbit with Columbia's own engine.
 
+### Dock with Eagle and go to the Moon
+
+You can begin here: in the menu, under **Start further on**, choose **Dock with Eagle**, **Correct the course** or **Enter Moon orbit**. You then start from the place and speed that NASA wrote down in 1969. **Go on with my flight** loads the flight you left.
+
+1. Slide the docking probe out and cut Columbia free. Hold W for three seconds, let go, and you drift ahead. Nothing slows you down in space: to stop, push back for just as long.
+2. Type V 4 9 ENTR. The computer turns Columbia round to face Eagle.
+3. Dock. Bring the cross on Eagle into the middle of your sight. Touch at 0.1 to 0.3 metres a second and less than 30 cm off the middle. **Let Mike fly** if you want to watch first.
+4. Pull the probe back, cut Eagle free, and burn for three seconds to get away from the empty stage.
+5. Correct your course on the way, as in 1969. Run the time up to 10,000 times as fast.
+6. Near the Moon, ask Houston for the numbers of the big burn. The engine must work behind the Moon, where no radio reaches you. Four hours later a short burn makes the orbit round.
+
+| Key | When Columbia flies alone |
+| --- | --- |
+| W, S | Ahead, back |
+| A, D | Left, right |
+| R, F | Up, down |
+| Arrow keys, Q, E | Turn |
+
+On a phone, buttons for this appear by themselves.
+
+**Change a burn yourself.** Open the book (G), page **Way**, and choose **At the Moon**. Under the map you can start the engine later, burn longer or shorter, and tip the nose. The green line shows at once where that takes you, and the ship flies what stands there. With 20% you fly past the Moon. With 125% you hit it.
+
 ### Learn the mathematics
 
-The **Maths** page has ten lessons, from "why does it lift off" to "half a metre a second decides where you pass the Moon". Each shows the formula, the same formula filled in with your numbers, sliders to change it, the result, and a task. During a flight it also shows the numbers of your own rocket.
+The **Maths** page has 18 lessons, from "why does it lift off" to "how long must the engine burn to stay at the Moon". Each shows the formula, the same formula filled in with your numbers, sliders to change it, the result, and a task. During a flight it also shows the numbers of your own rocket.
 
 The **Lab** changes the rocket itself: engines, fuel, push, cargo, lean, direction, air and wind. It works out the whole launch again at once and compares it with 1969. **Fly this rocket** lets you fly it for real.
 
@@ -178,10 +200,25 @@ Compared with NASA's own flight report, when nothing goes wrong:
 | Most g | 3.96 g | 3.94 g |
 | Engine on for the Moon | 2:44:07 | 2:44:16 |
 
+From docking to the Moon, begun with **Dock with Eagle** and with Mike at the controls:
+
+| | Your flight | July 1969 |
+| --- | --- | --- |
+| Burn away from the stage | 6.0 m/s | 6.0 m/s |
+| Course correction | 1.6 m/s | 6.4 m/s |
+| At the Moon, engine on | 75:46:10, 2,514 m/s | 75:49:50, 2,515 m/s |
+| Speed lost in the big burn | 877 m/s | 889 m/s |
+| In Moon orbit | 1,667 m/s, 117 by 320 km | 1,670 m/s, 111 by 314 km |
+| Orbit made round | 101 by 122 km | 101 by 122 km |
+| Weight after it | 32,500 kg | 32,163 kg |
+
+- **The path** from NASA's place and speed at the end of the burn for the Moon passes it at 1,235 km without any correction. NASA worked out 1,300 km in 1969. That small difference is why your course correction is smaller than the real one.
+- **Docking:** the limits for speed, side, angle and turning are those of the real probe. The real crew judged them by eye through a sight. The numbers on your screen are a help they did not have.
+- **Simplified in part 2:** the burn at the Moon does not turn the plane of the orbit, the uneven gravity of the Moon is left out, and the ground of the Moon is a smooth ball under drawn craters.
 - **Real:** sizes, weights, fuel and engine push of each stage, gravity of the Earth (with its flattened shape), the Moon and the Sun, the turning Earth, the air, the times of all events, the switches and lamps that are used, the program numbers of the computer, and the positions of the Moon and Sun on that day (good to about 20 km).
 - **The way to orbit** is worked out again every second, with the same kind of steering law as in 1969. The path to the Moon is worked out from your own orbit. A mistake of one metre a second moves you by hundreds of kilometres at the Moon.
 - **Estimated:** how strongly the air brakes the rocket at each speed, and the exact table for leaning over. Both were fitted until the flight matched the report.
-- **Simplified:** 22 switches and the 19 keys of the computer work, out of several hundred controls, two crewmates can help you, and the computer answers the commands on your list and a few more, but it does not run the original 1969 program. The sky keeps the sunset colours of the game, although the real launch was in the morning.
+- **Simplified:** 29 switches and the 19 keys of the computer work, out of several hundred controls, two crewmates can help you, and the computer answers the commands on your list and a few more, but it does not run the original 1969 program. The sky keeps the sunset colours of the game, although the real launch was in the morning.
 - **The failures** are real cases or things NASA trained for, such as the lightning that struck Apollo 12.
 
 Sources: NASA SP-4029 *Apollo by the Numbers*, *Saturn V Launch Vehicle Flight Evaluation Report AS-506*, and the *Apollo 11 Flight Journal*.
@@ -347,7 +384,10 @@ src/ui/sub.js           the submarine's panels
 src/apollo/heavens.js   Earth, Moon and Sun: where they are and how they pull
 src/apollo/saturn.js    the Saturn V: weights, engines, air, steering, getting away
 src/apollo/guide.js     the way to orbit and the burn for the Moon
-src/apollo/lessons.js   the ten maths lessons and the lab
+src/apollo/lunar.js     orbits round the Moon and the burns that lead there
+src/apollo/dock.js      two ships close together: drift, touch, catch
+src/apollo/coast.js     the list from docking to Moon orbit, saved flights
+src/apollo/lessons.js   the 18 maths lessons and the lab
 src/apollo/mission.js   the list, radio, failures and time
 src/apollo/             the rest: tower, rocket, cabin, computer, Moon, book
 tests/                  "npm test" flies, drives, sails and swims by itself
@@ -370,7 +410,7 @@ After changing anything in the world, run `npm run build`. It also refreshes the
 - [x] 0.7.2 Smoother: about half the drawing work, automatic picture quality, FPS display
 - [x] 0.8 Submarine: 12 rooms, real diving, sonar, periscope, torpedoes, lessons
 - [x] 0.9 Apollo 11, part 1: launch, Earth orbit, the burn for the Moon, maths lessons
-- [ ] 0.10 Apollo 11, part 2: dock with Eagle, correct the path, enter Moon orbit
+- [x] 0.10 Apollo 11, part 2: dock with Eagle, correct the path, enter Moon orbit
 - [ ] 0.11 Apollo 11, part 3: land by hand, walk on the Moon, flag and rocks
 - [ ] 0.12 Apollo 11, part 4: lift off, meet Columbia, fly home, splash down
 - [ ] 0.13 Apollo 11, part 5: three friends as one crew
